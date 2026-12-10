@@ -141,7 +141,7 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
     }}>
     <label className="field">{t('Ваш никнейм', 'Your nickname')}
       <input required autoComplete="off" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={32}
-        pattern="[A-Za-z0-9_\\-]{3,32}" placeholder={t('Например, student_01', 'For example, student_01')}
+        pattern="[A-Za-z0-9_\\-]{3,32}"
         value={nickname} onChange={(e) => setNickname(e.target.value)}/>
       <span className="form-note">{t('Получатель введёт этот никнейм вместе с кодом.', 'The recipient enters this nickname with the code.')}</span>
     </label>
@@ -197,24 +197,6 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
   </form>;
 }
 
-const activityLabels: Record<string, [string, string]> = {
-  created: ['Передача создана', 'Transfer created'],
-  uploading: ['Загрузка началась', 'Upload started'],
-  scanning: ['Началась обработка файла', 'File processing started'],
-  ready: ['Передача готова', 'Transfer ready'],
-  access: ['Выдан доступ получателю', 'Recipient access granted'],
-  text: ['Текст открыт', 'Text opened'],
-  download: ['Скачивание началось', 'Download started'],
-  sent: ['Сервер закончил отправку файла', 'Server finished sending the file'],
-  range_sent: ['Сервер отправил часть файла', 'Server sent a file segment'],
-  revoke: ['Доступ отозван', 'Access revoked'],
-  code: ['Код обновлён', 'Code renewed'],
-  link: ['Ссылка обновлена', 'Link renewed'],
-  pause: ['Передача приостановлена', 'Transfer paused'],
-  resume: ['Передача возобновлена', 'Transfer resumed'],
-  extend: ['Срок хранения продлён', 'Retention extended'],
-};
-
 interface ResultProps {
   t: Translate; result: Result; current: Transfer; owner: Owner; activity: Activity[];
   heading: React.RefObject<HTMLHeadingElement | null>; onExit: () => void;
@@ -228,7 +210,7 @@ function SenderResult({ t, result, current, owner, activity, heading, onExit, up
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const url = result.link ? `${location.origin}/#r=${result.link}` : '';
+  const url = result.link ? `${location.origin}/${result.link}` : '';
 
   useEffect(() => {
     if (!showQR || !url) return;
@@ -275,6 +257,7 @@ function SenderResult({ t, result, current, owner, activity, heading, onExit, up
       </div>
       {current.codeExpires && <Countdown until={current.codeExpires} t={t}/>}
     </div>
+    {url && <p className="share-address"><b>{t('Ссылка', 'Link')}</b> <span>{url}</span></p>}
     <div className="button-group">
       {result.code && <CopyButton t={t} value={`${current.nickname} ${result.code}`} label={t('Никнейм и код', 'Nickname and code')}/>}
       {url && <>
@@ -312,13 +295,13 @@ function SenderResult({ t, result, current, owner, activity, heading, onExit, up
         </div>
       </div>}
     </details>
-    <details className="settings">
-      <summary>{t('История активности', 'Activity history')}<ChevronDown size={16}/></summary>
-      {activity.length ? <ul className="activity">{activity.map(({ type, at }, index) => <li key={`${at}-${index}`}>
-        <span>{activityLabels[type] ? t(...activityLabels[type]) : type}</span>
-        <time dateTime={at}>{new Date(at).toLocaleTimeString(t('ru-RU', 'en-GB'))}</time>
-      </li>)}</ul> : <p className="form-note">{t('События появятся здесь.', 'Activity will appear here.')}</p>}
-    </details>
+    {current.kind === 'file' && activity.length > 0 && <section>
+      <h3 className="recipients-heading">{t('Кто получил файл', 'Who received the file')}</h3>
+      <ul className="activity">{activity.map(({ recipient, ip, at }, index) => <li key={`${at}-${index}`}>
+        <span>{recipient || t('Гость', 'Guest')}</span>
+        {ip && <span>{ip}</span>}
+      </li>)}</ul>
+    </section>}
     <Notice message={message ? describeError(new Error(message), t) : ''}/>
     <button className="inline-button" onClick={onExit}>{t('Завершить сеанс', 'End session')}<ArrowRight size={16}/></button>
   </section>;

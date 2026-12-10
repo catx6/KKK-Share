@@ -34,6 +34,9 @@ import (
 //go:embed migrations/001.sql
 var schema string
 
+//go:embed migrations/002.sql
+var recipientSchema string
+
 const maxText = 64 << 10
 
 var (
@@ -110,7 +113,7 @@ func run() error {
 			return err
 		}
 		defer tx.Rollback(startup)
-		if _, err := tx.Exec(startup, schema); err != nil {
+		if _, err := tx.Exec(startup, schema+recipientSchema); err != nil {
 			return err
 		}
 		return tx.Commit(startup)
@@ -226,6 +229,10 @@ func main() {
 	}
 }
 
+func serveIndex(w http.ResponseWriter, r *http.Request) {
+	http.ServeFile(w, r, filepath.Join(env("WEB_DIR", "./web/dist"), "index.html"))
+}
+
 func (app *application) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", app.health)
@@ -247,11 +254,9 @@ func (app *application) routes() http.Handler {
 	assets := http.FileServer(http.Dir(env("WEB_DIR", "./web/dist")))
 	mux.Handle("GET /assets/", assets)
 	mux.Handle("GET /favicon.svg", assets)
-	serveIndex := func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, filepath.Join(env("WEB_DIR", "./web/dist"), "index.html"))
-	}
 	mux.HandleFunc("GET /{$}", serveIndex)
 	mux.HandleFunc("GET /about", serveIndex)
+	mux.HandleFunc("GET /{alias}", app.openShortLink)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID := hex.EncodeToString(randomBytes(8))
 		w.Header().Set("X-Request-ID", requestID)

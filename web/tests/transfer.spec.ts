@@ -52,6 +52,7 @@ test('two browsers transfer a scanned file using the six-digit code', async ({ b
     await expect(recipient.getByLabel('Шестизначный код')).toBeFocused();
     await recipient.getByLabel('Никнейм отправителя').fill(nickname.toUpperCase());
     await recipient.getByLabel('Шестизначный код').fill(code.slice(0, 3) + '-' + code.slice(3));
+    await recipient.getByLabel('Ваш никнейм (по желанию)').fill('test_receiver');
     await recipient.getByRole('button', { name: 'Принять', exact: true }).click();
     await expect(recipient.getByRole('heading', { name: 'Доклад.txt' })).toBeVisible();
     const [download] = await Promise.all([
@@ -60,8 +61,9 @@ test('two browsers transfer a scanned file using the six-digit code', async ({ b
     ]);
     expect(download.suggestedFilename()).toBe('Доклад.txt');
     expect(await readFile(await download.path(), 'utf8')).toBe(contents);
-    await page.getByText('История активности').click();
-    await expect(page.getByText('Сервер закончил отправку файла')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Кто получил файл' })).toBeVisible();
+    await expect(page.getByText('test_receiver', { exact: true })).toBeVisible();
+    await expect(page.locator('.activity')).toContainText(/\/(24|48)/);
     await recipient.getByRole('button', { name: 'Завершить сеанс' }).click();
     await expect(recipient.getByRole('heading', { name: /Файлы и текст/ })).toBeVisible();
   } finally { await other.close(); }
@@ -72,7 +74,7 @@ test('two browsers transfer a scanned file using the six-digit code', async ({ b
   await expect(page.getByRole('heading', { name: /Файлы и текст/ })).toBeVisible();
 });
 
-test('direct link uses fragment, password, and displays text literally', async ({ page, request, baseURL }) => {
+test('direct short link keeps password protection and displays text literally', async ({ page, request, baseURL }) => {
   const base = baseURL!;
   const nickname = unique();
   const secret = 'a separate password';
@@ -92,9 +94,11 @@ test('direct link uses fragment, password, and displays text literally', async (
   try {
     await page.getByRole('button', { name: 'QR-код' }).click();
     await expect(page.getByRole('img', { name: 'QR-код прямой ссылки' })).toHaveAttribute('src', /^data:image\/png/);
-    await page.goto(`${base}/#r=${result.link}`);
+    expect(result.link).toMatch(/^[A-Za-z0-9_-]{8}$/);
+    await expect(page.getByText(`${base}/${result.link}`, { exact: true })).toBeVisible();
+    await page.goto(`${base}/${result.link}`);
     await expect(page.getByRole('heading', { name: 'Введите пароль' })).toBeVisible();
-    expect(new URL(page.url()).hash).toBe('');
+    expect(new URL(page.url()).pathname).toBe('/');
     await page.getByLabel('Пароль отправителя').fill('wrong password');
     await page.getByRole('button', { name: 'Принять', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('Пароль не подошёл');
@@ -155,15 +159,10 @@ test('mobile layout, keyboard focus, language and theme', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
 
-test('snow is optional, respects reduced motion, and the About page opens directly', async ({ browser, page }) => {
+test('snow respects reduced motion and the About page opens directly', async ({ browser, page }) => {
   await page.goto('/');
-  const snow = page.getByRole('button', { name: 'Снег' });
-  await expect(snow).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Снег' })).toHaveCount(0);
   await expect(page.locator('.snow-layer')).toBeVisible();
-  await snow.click();
-  await page.reload();
-  await expect(snow).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('.snow-layer')).toHaveCount(0);
   await page.getByRole('link', { name: 'О проекте' }).click();
   await expect(page).toHaveURL(/\/about$/);
   await expect(page.getByRole('heading', { name: 'О проекте' })).toBeVisible();

@@ -12,6 +12,7 @@ interface ReceiverProps { t: Translate; initialLink: string; onExit: () => void 
 export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
   const [link, setLink] = useState(initialLink);
   const [nickname, setNickname] = useState('');
+  const [recipient, setRecipient] = useState('');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [needsPassword, setNeedsPassword] = useState(false);
@@ -33,7 +34,7 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
   useEffect(() => {
     if (initialLink && !firstAccess.current) {
       firstAccess.current = true;
-      history.replaceState(null, '', location.pathname);
+      history.replaceState(null, '', '/');
       void receive({ link: initialLink });
     } else if (!initialLink) codeField.current?.focus();
     return () => {
@@ -75,7 +76,7 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!link && code.length !== 6) { codeField.current?.focus(); setMessage('invalid'); return; }
-    void receive(link ? { link, password } : { nickname, code, password });
+    void receive(link ? { link, password } : { nickname, code, password, recipient });
   }
 
   function edit() {
@@ -166,8 +167,7 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
     </> : !link ? <>
       <label className="field">{t('Никнейм отправителя', 'Sender’s nickname')}
         <input ref={nicknameField} required minLength={3} maxLength={32} autoComplete="off" autoCapitalize="none" spellCheck={false}
-          pattern="[A-Za-z0-9_\\-]{3,32}" value={nickname} onChange={(event) => setNickname(event.target.value)}
-          placeholder={t('Например, student_01', 'For example, student_01')}/>
+          pattern="[A-Za-z0-9_\\-]{3,32}" value={nickname} onChange={(event) => setNickname(event.target.value)}/>
       </label>
       <label className="field">{t('Шестизначный код', 'Six-digit code')}
         <span className="code-input">
@@ -178,6 +178,10 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
             <span className={index === Math.min(code.length, 5) ? 'slot active' : 'slot'} key={index}>{code[index] || '·'}</span>)}</span>
         </span>
         <span className="form-note">{t('Код можно вставить целиком.', 'You can paste the entire code.')}</span>
+      </label>
+      <label className="field">{t('Ваш никнейм (по желанию)', 'Your nickname (optional)')}
+        <input minLength={3} maxLength={32} autoComplete="off" autoCapitalize="none" spellCheck={false}
+          pattern="[A-Za-z0-9_\-]{3,32}" value={recipient} onChange={(event) => setRecipient(event.target.value)}/>
       </label>
     </> : null}
     <Notice message={message && !(needsPassword && message === 'password_required') ? describeError(new Error(message), t) : ''}/>

@@ -280,7 +280,6 @@ progress { accent-color: var(--accent); width: 100%; height: 16px; }
 .hero, .workspace-content, .transfer-facts { position: relative; }
 .hero { background: transparent; isolation: auto; }
 .ribbon { opacity: .9; z-index: -2; }
-.snow-toggle[aria-pressed='true'] { color: var(--accent); }
 .hero-copy { animation: enter var(--motion-workflow) var(--motion-enter) both; }
 .workspace-heading { animation: enter var(--motion-workflow) var(--motion-enter) both; }
 .hero-button { transition-duration: var(--motion-hover); }
@@ -325,3 +324,8 @@ progress { accent-color: var(--accent); width: 100%; height: 16px; }
   .snow-layer { display: none; }
   .qr-placeholder span { animation: none; }
 }
+
+.recipients-heading { margin: 0; font-size: 15px; font-weight: 650; }
+
+.share-address { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.share-address b { margin-inline-end: 6px; color: var(--ink); }

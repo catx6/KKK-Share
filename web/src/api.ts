@@ -12,7 +12,7 @@ export interface Transfer {
 }
 export interface Owner { id: string; owner: string }
 export interface Result { transfer: Transfer; code?: string; link?: string }
-export interface Activity { type: string; at: string }
+export interface Activity { type: string; at: string; recipient?: string; ip?: string }
 export interface Snapshot { transfer: Transfer; events: Activity[] }
 
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {

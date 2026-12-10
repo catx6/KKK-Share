@@ -27,9 +27,11 @@ var errFormat = errors.New("invalid or unsupported file format")
 var errThreat = errors.New("threat detected")
 
 func validFilename(name string) bool {
-	if len(name) < 3 || len(name) > 200 || !utf8.ValidString(name) || name != strings.TrimSpace(name) ||
-		strings.HasPrefix(name, ".") || strings.ContainsAny(name, "/\\:") || strings.Contains(name, "..") ||
-		strings.ContainsFunc(name, func(c rune) bool { return unicode.IsControl(c) || unicode.Is(unicode.Cf, c) }) {
+	if len(name) < 3 || len(name) > 255 || !utf8.ValidString(name) || name != strings.TrimSpace(name) ||
+		strings.HasPrefix(name, ".") || strings.ContainsAny(name, "/\\:") ||
+		strings.ContainsFunc(name, func(c rune) bool {
+			return unicode.IsControl(c) || (unicode.Is(unicode.Cf, c) && c != '\u200d' && c != '\u200c')
+		}) {
 		return false
 	}
 	parts := strings.Split(strings.ToLower(name), ".")
@@ -59,6 +61,8 @@ func checkFormat(filename, name string) error {
 	detected, _, _ := mime.ParseMediaType(http.DetectContentType(head))
 	ext := strings.ToLower(filepath.Ext(name))
 	switch ext {
+	case ".mp4":
+		return checkMP4(file)
 	case ".txt", ".csv":
 		if detected != "text/plain" {
 			return errFormat
@@ -84,7 +88,7 @@ func checkFormat(filename, name string) error {
 	}
 	format := map[string]string{
 		".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-		".webp": "image/webp", ".mp4": "video/mp4", ".mp3": "audio/mpeg",
+		".webp": "image/webp", ".mp3": "audio/mpeg",
 	}
 	if ext == ".mp3" && len(head) > 3 && head[0] == 0xff && head[1]&0xe0 == 0xe0 && head[1]&0x06 == 0x02 && head[1]&0x18 != 0x08 {
 		return nil // MPEG Layer III may start with a frame instead of an ID3 tag.
@@ -291,6 +295,72 @@ func scanFile(ctx context.Context, address, filename string) error {
 	}
 	if !bytes.Equal(reply, []byte("stream: OK\x00")) {
 		return errors.New("scanner did not confirm full coverage")
+	}
+	return nil
+}
+
+// Inspect container framing without loading media data or invoking a codec.
+func checkMP4(file *os.File) error {
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	length := info.Size()
+	var header [16]byte
+	var brand, movie, media bool
+	offset := int64(0)
+	for boxes := 0; offset < length && boxes < 16_384; boxes++ {
+		if _, err := file.ReadAt(header[:8], offset); err != nil {
+			return errFormat
+		}
+		size := uint64(binary.BigEndian.Uint32(header[:4]))
+		kind := string(header[4:8])
+		headerSize := int64(8)
+		switch size {
+		case 0:
+			size = uint64(length - offset)
+		case 1:
+			if _, err := file.ReadAt(header[8:], offset+8); err != nil {
+				return errFormat
+			}
+			size = binary.BigEndian.Uint64(header[8:])
+			headerSize = 16
+		}
+		if size < uint64(headerSize) || size > uint64(length-offset) {
+			return errFormat
+		}
+		payload := int64(size) - headerSize
+		switch kind {
+		case "ftyp":
+			if brand || movie || media || payload < 8 || payload > 4096 || payload%4 != 0 {
+				return errFormat
+			}
+			brands := make([]byte, payload)
+			if _, err := file.ReadAt(brands, offset+headerSize); err != nil {
+				return errFormat
+			}
+			for index := 0; index < len(brands); index += 4 {
+				if index == 4 { // Minor version, not a compatible brand.
+					continue
+				}
+				switch string(brands[index : index+4]) {
+				case "isom", "iso2", "iso3", "iso4", "iso5", "iso6", "iso8", "iso9", "mp41", "mp42",
+					"avc1", "hvc1", "hev1", "M4V ", "MSNV", "dash", "cmfc", "cmfs", "f4v ", "F4V ":
+					brand = true
+				}
+			}
+			if !brand {
+				return errFormat
+			}
+		case "moov":
+			movie = payload >= 8
+		case "mdat":
+			media = media || payload > 0
+		}
+		offset += int64(size)
+	}
+	if offset != length || !brand || !movie || !media {
+		return errFormat
 	}
 	return nil
 }

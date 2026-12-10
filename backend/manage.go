@@ -25,7 +25,7 @@ func (app *application) ownerSnapshot(ctx context.Context, id, owner string) (sn
 	if err != nil {
 		return result, err
 	}
-	rows, err := app.db.Query(ctx, `SELECT event,occurred_at FROM events WHERE transfer_id=$1 ORDER BY id DESC LIMIT 20`, id)
+	rows, err := app.db.Query(ctx, `SELECT event,occurred_at,recipient,recipient_ip FROM events WHERE transfer_id=$1 AND event='sent' ORDER BY id DESC LIMIT 20`, id)
 	if err != nil {
 		return result, err
 	}
@@ -121,10 +121,9 @@ func (app *application) manage(w http.ResponseWriter, r *http.Request) {
 	}
 	switch req.Action {
 	case "code":
-		result.Code, err = app.mint(ctx, tx, result.Transfer, "")
+		result.Code, err = app.mint(ctx, tx, result.Transfer)
 	case "link":
-		result.Link = token()
-		_, err = tx.Exec(ctx, `UPDATE transfers SET link_hash=$2,generation=generation+1 WHERE id=$1`, id, app.digest("link", result.Link))
+		result.Link, err = app.assignLink(ctx, tx, id, true)
 	case "revoke":
 		_, err = tx.Exec(ctx, `UPDATE transfers SET generation=generation+1,link_hash=NULL,code_hash=NULL,code_expires=NULL WHERE id=$1`, id)
 	case "pause":

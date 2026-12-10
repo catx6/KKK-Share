@@ -5,6 +5,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -14,10 +15,11 @@ import (
 )
 
 type accessRequest struct {
-	Nickname string `json:"nickname"`
-	Code     string `json:"code"`
-	Link     string `json:"link"`
-	Password string `json:"password"`
+	Nickname  string `json:"nickname"`
+	Code      string `json:"code"`
+	Link      string `json:"link"`
+	Password  string `json:"password"`
+	Recipient string `json:"recipient"`
 }
 
 const lookupAccess = `SELECT id,generation,password_hash FROM transfers
@@ -29,14 +31,23 @@ func (app *application) receive(w http.ResponseWriter, r *http.Request) {
 	if !jsonBody(w, r, &req) {
 		return
 	}
+	req.Recipient = strings.TrimSpace(req.Recipient)
+	if req.Recipient != "" && !nicknamePattern.MatchString(req.Recipient) {
+		fail(w, 400, "nickname")
+		return
+	}
 	var link, code string
+	short := shortLinkPattern.MatchString(req.Link)
 	client := app.client(r)
 	if !app.allow(w, r, "receive", client, 35, time.Minute) || !app.allow(w, r, "receive-all", "all", 300, time.Minute) {
 		return
 	}
 	if req.Link != "" {
-		if !tokenPattern.MatchString(req.Link) {
+		if !short && !tokenPattern.MatchString(req.Link) {
 			fail(w, 404, "not_found")
+			return
+		}
+		if short && !app.shortLinkAllowed(w, r) {
 			return
 		}
 		link = app.digest("link", req.Link)
@@ -59,11 +70,18 @@ func (app *application) receive(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	err := app.db.QueryRow(ctx, lookupAccess, link, code).Scan(&id, &generation, &password)
 	if errors.Is(err, pgx.ErrNoRows) {
-		fail(w, 404, "not_found")
+		if short {
+			app.shortLinkMiss(w, r)
+		} else {
+			fail(w, 404, "not_found")
+		}
 		return
 	}
 	if err != nil {
 		dbFail(w, err)
+		return
+	}
+	if short && !app.shortLinkAllowed(w, r) {
 		return
 	}
 	if len(password) > 0 {
@@ -110,8 +128,8 @@ func (app *application) receive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw := token()
-	_, err = tx.Exec(ctx, `INSERT INTO sessions(token_hash,transfer_id,generation,expires_at)
-  VALUES($1,$2,$3,least($4,now()+interval '10 minutes'))`, app.digest("session", raw), id, generation, d.Expires)
+	_, err = tx.Exec(ctx, `INSERT INTO sessions(token_hash,transfer_id,generation,expires_at,recipient)
+  VALUES($1,$2,$3,least($4,now()+interval '10 minutes'),$5)`, app.digest("session", raw), id, generation, d.Expires, req.Recipient)
 	if err == nil {
 		err = record(ctx, tx, id, "access")
 	}
@@ -277,7 +295,8 @@ func (app *application) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	err = record(ctx, tx, id, "download")
+	var recipient string
+	err = tx.QueryRow(ctx, "SELECT recipient FROM sessions WHERE token_hash=$1", hash).Scan(&recipient)
 	if err == nil {
 		err = tx.Commit(ctx)
 	}
@@ -293,13 +312,12 @@ func (app *application) download(w http.ResponseWriter, r *http.Request) {
 	expected, _ := strconv.ParseInt(w.Header().Get("Content-Length"), 10, 64)
 	if expected > 0 && tracker.bytes == expected && r.Context().Err() == nil && (tracker.status == 0 || tracker.status == 200 || tracker.status == 206) {
 		app.servedFiles.Add(1)
-		event := "sent"
 		if tracker.status == 206 {
-			event = "range_sent"
+			return
 		}
 		eventCtx, done := context.WithTimeout(context.Background(), 3*time.Second)
 		defer done()
-		if record(eventCtx, app.db, id, event) == nil {
+		if recordRecipient(eventCtx, app.db, id, recipient, maskedIP(app.client(r))) == nil {
 			app.notify(id)
 		}
 	}
@@ -382,4 +400,17 @@ func (app *application) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func maskedIP(value string) string {
+	address, err := netip.ParseAddr(value)
+	if err != nil {
+		return ""
+	}
+	address = address.Unmap()
+	bits := 48
+	if address.Is4() {
+		bits = 24
+	}
+	return netip.PrefixFrom(address, bits).Masked().String()
 }

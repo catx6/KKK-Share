@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUpFromLine,
-  CircleHelp, Globe2, Moon, Snowflake, Sun, X,
+  CircleHelp, Globe2, Moon, Sun, X,
 } from 'lucide-react';
 import '@fontsource-variable/onest';
 import './style.css';
@@ -14,16 +14,16 @@ const Receiver = lazy(() => import('./receiver'));
 type Info = 'help' | 'privacy' | 'rules';
 type Mode = 'home' | 'share' | 'receive' | 'about';
 
-function initialLink() { return new URLSearchParams(location.hash.slice(1)).get('r') ?? ''; }
+function initialLink() {
+  const alias = location.pathname.slice(1);
+  if (/^[A-Za-z0-9_-]{8}$/.test(alias)) return alias;
+  return new URLSearchParams(location.hash.slice(1)).get('r') ?? '';
+}
 
 function App() {
   const [locale, setLocale] = useState<Locale>('ru');
   const [dark, setDark] = useState(() => {
     try { return localStorage.getItem('share-theme') !== 'light'; }
-    catch { return true; }
-  });
-  const [snow, setSnow] = useState(() => {
-    try { return localStorage.getItem('share-snow') !== 'off'; }
     catch { return true; }
   });
   const [link, setLink] = useState(initialLink);
@@ -40,9 +40,6 @@ function App() {
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('share-theme', theme); } catch { /* Storage is optional. */ }
   }, [dark]);
-  useEffect(() => {
-    try { localStorage.setItem('share-snow', snow ? 'on' : 'off'); } catch { /* Storage is optional. */ }
-  }, [snow]);
   useEffect(() => {
     fetch('/api/config').then((r) => r.json()).then(({ maxFile }) => { if (typeof maxFile === 'number') setMaxFile(maxFile); }).catch(() => {});
   }, []);
@@ -81,14 +78,13 @@ function App() {
         <div className="header-tools">
           <button className="help-button" aria-label={t('Как это работает', 'How it works')} onClick={() => setInfo('help')}><CircleHelp size={17}/><span>{t('Как это работает', 'How it works')}</span></button>
           <span className="header-rule" />
-          <button type="button" className="icon-button snow-toggle" onClick={() => setSnow(!snow)} aria-label={t('Снег', 'Snow')} aria-pressed={snow} title={t('Снег', 'Snow')}><Snowflake size={18}/></button>
           <button className="language" onClick={() => setLocale(locale === 'ru' ? 'en' : 'ru')} aria-label={t('Switch to English', 'Переключить на русский')}><Globe2 size={17}/>{locale.toUpperCase()}</button>
           <button className="icon-button" onClick={() => setDark(!dark)} aria-label={dark ? t('Светлая тема', 'Light theme') : t('Тёмная тема', 'Dark theme')}>{dark ? <Sun size={18}/> : <Moon size={18}/>}</button>
         </div>
       </div>
     </header>
     <main id="main" className={mode === 'home' ? 'landing' : 'workspace'}>
-      {snow && <Snow dark={dark}/>}
+      <Snow dark={dark}/>
       {mode === 'home' ? <>
         <div className="hero">
           <div className="ribbon" aria-hidden="true"/>
@@ -143,7 +139,7 @@ function App() {
       {info === 'privacy' && <>
         <h2 id="info-heading">{t('Конфиденциальность', 'Privacy')}</h2>
         <p>{t('Файлы и текст временно хранятся на сервере. Вы задаёте срок от одной до 15 минут. По истечении срока доступ закрывается, а фоновая задача удаляет содержимое и метаданные.', 'Files and text are stored on the server for one to 15 minutes, as chosen by the sender. Expiry ends access, then a background task deletes the content and metadata.')}</p>
-        <p>{t('Сервис хранит краткосрочные cookies получения и использует IP для ограничения запросов. Передача по ссылке или коду открывается тому, кому вы их передали.', 'The service uses short-lived receiving cookies and IP addresses for rate limiting. Anyone you give the link or nickname and code can attempt to open it.')}</p>
+        <p>{t('Сервис хранит краткосрочные cookies. IP используется для ограничения запросов, а отправителю после скачивания видна только подсеть. Передача по ссылке или коду открывается тому, кому вы их передали.', 'The service uses short-lived cookies and IP addresses for rate limiting. After a download, the sender can see only the network prefix. Anyone you give the link or nickname and code can attempt to open it.')}</p>
       </>}
       {info === 'rules' && <>
         <h2 id="info-heading">{t('Правила сервиса', 'Terms of use')}</h2>

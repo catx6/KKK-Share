@@ -355,7 +355,7 @@ func (app *application) enterScan(ctx context.Context, id string) error {
 	return nil
 }
 
-func (app *application) mint(ctx context.Context, tx pgx.Tx, d details, link string) (string, error) {
+func (app *application) mint(ctx context.Context, tx pgx.Tx, d details) (string, error) {
 	// UUIDs and link tokens are random. The shorter code uses a unique database index and retries collisions.
 	for range 10 {
 		value, err := rand.Int(rand.Reader, big.NewInt(1000000))
@@ -367,9 +367,8 @@ func (app *application) mint(ctx context.Context, tx pgx.Tx, d details, link str
 		if err != nil {
 			return "", err
 		}
-		_, err = save.Exec(ctx, `UPDATE transfers SET code_hash=$2, code_expires=least(expires_at,now()+interval '15 minutes'),
-  link_hash=CASE WHEN $3='' THEN link_hash ELSE $3 END WHERE id=$1`,
-			d.ID, app.digest("code", d.Nickname+"\x00"+code), link)
+		_, err = save.Exec(ctx, `UPDATE transfers SET code_hash=$2, code_expires=least(expires_at,now()+interval '15 minutes') WHERE id=$1`,
+			d.ID, app.digest("code", d.Nickname+"\x00"+code))
 		if err == nil {
 			return code, save.Commit(ctx)
 		}
@@ -413,8 +412,10 @@ func (app *application) publish(ctx context.Context, id, owner, body, checksum, 
 			return result, err
 		}
 	}
-	result.Link = token()
-	result.Code, err = app.mint(ctx, tx, result.Transfer, app.digest("link", result.Link))
+	result.Link, err = app.assignLink(ctx, tx, id, false)
+	if err == nil {
+		result.Code, err = app.mint(ctx, tx, result.Transfer)
+	}
 	if err == nil {
 		err = tx.QueryRow(ctx, "SELECT code_expires FROM transfers WHERE id=$1", id).Scan(&result.Transfer.CodeExpires)
 	}
@@ -428,8 +429,10 @@ func (app *application) publish(ctx context.Context, id, owner, body, checksum, 
 }
 
 type eventEntry struct {
-	Type string    `json:"type"`
-	At   time.Time `json:"at"`
+	Type      string    `json:"type"`
+	At        time.Time `json:"at"`
+	Recipient string    `json:"recipient,omitempty"`
+	IP        string    `json:"ip,omitempty"`
 }
 
 type eventWriter interface {
@@ -437,8 +440,15 @@ type eventWriter interface {
 }
 
 func record(ctx context.Context, tx eventWriter, id, event string) error {
-	// Activity is a bounded history for each device pair.
-	_, err := tx.Exec(ctx, `INSERT INTO events(transfer_id,event) VALUES ($1,$2)`, id, event)
+	return recordEvent(ctx, tx, id, event, "", "")
+}
+
+func recordRecipient(ctx context.Context, tx eventWriter, id, recipient, ip string) error {
+	return recordEvent(ctx, tx, id, "sent", recipient, ip)
+}
+
+func recordEvent(ctx context.Context, tx eventWriter, id, event, recipient, ip string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO events(transfer_id,event,recipient,recipient_ip) VALUES ($1,$2,$3,$4)`, id, event, recipient, ip)
 	if err != nil {
 		return err
 	}

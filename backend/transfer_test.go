@@ -9,7 +9,7 @@ import (
 )
 
 func TestFilenames(t *testing.T) {
-	for _, name := range []string{"Доклад.pptx", "photo.JPG", "submitted notes.txt", "work.2026.zip"} {
+	for _, name := range []string{"Доклад.pptx", "photo.JPG", "submitted notes.txt", "work.2026.zip", "Видео... 🎞️.mp4"} {
 		if !validFilename(name) {
 			t.Errorf("rejected %q", name)
 		}
@@ -84,8 +84,35 @@ func FuzzFilename(f *testing.F) {
 		f.Add(name)
 	}
 	f.Fuzz(func(t *testing.T, name string) {
-		if validFilename(name) && (strings.ContainsAny(name, "/\\:\x00\n\r") || len(name) > 200) {
+		if validFilename(name) && (strings.ContainsAny(name, "/\\:\x00\n\r") || len(name) > 255) {
 			t.Fatal("invalid characters or length")
 		}
 	})
+}
+
+func TestMP4Container(t *testing.T) {
+	box := func(name, payload string) string {
+		return string([]byte{0, 0, 0, byte(8 + len(payload))}) + name + payload
+	}
+	ftyp := box("ftyp", "mp42\x00\x00\x00\x00isom")
+	movie := box("moov", box("mvhd", "data"))
+	media := box("mdat", "media")
+	path := filepath.Join(t.TempDir(), "sample")
+	for _, test := range []struct {
+		content string
+		valid   bool
+	}{
+		{box("free", "") + ftyp + media + movie, true},
+		{ftyp + movie + media, true},
+		{ftyp + media, false},
+		{ftyp + movie + media[:len(media)-1], false},
+		{box("ftyp", "qt  \x00\x00\x00\x00") + movie + media, false},
+	} {
+		if err := os.WriteFile(path, []byte(test.content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkFormat(path, "Видео... 🎞️.mp4"); (err == nil) != test.valid {
+			t.Errorf("valid=%v, got %v", test.valid, err)
+		}
+	}
 }
