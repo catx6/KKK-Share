@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUpFromLine, ArrowUpRight,
-  CircleHelp, Clock3, Globe2, Moon, ShieldCheck, Sun, X,
+  ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUpFromLine,
+  CircleHelp, Globe2, Moon, Sun, X,
 } from 'lucide-react';
 import '@fontsource-variable/onest';
 import './style.css';
@@ -17,7 +17,10 @@ function initialLink() { return new URLSearchParams(location.hash.slice(1)).get(
 
 function App() {
   const [locale, setLocale] = useState<Locale>('ru');
-  const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  const [dark, setDark] = useState(() => {
+    try { return localStorage.getItem('share-theme') !== 'light'; }
+    catch { return true; }
+  });
   const [link, setLink] = useState(initialLink);
   const [mode, setMode] = useState<Mode>(() => initialLink() ? 'receive' : 'home');
   const [info, setInfo] = useState<Info>();
@@ -27,7 +30,11 @@ function App() {
   const moved = useRef(false);
   const t: Translate = (ru, en) => locale === 'ru' ? ru : en;
   useEffect(() => { document.documentElement.lang = locale; }, [locale]);
-  useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [dark]);
+  useEffect(() => {
+    const theme = dark ? 'dark' : 'light';
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('share-theme', theme); } catch { /* Storage is optional. */ }
+  }, [dark]);
   useEffect(() => {
     fetch('/api/config').then((r) => r.json()).then(({ maxFile }) => { if (typeof maxFile === 'number') setMaxFile(maxFile); }).catch(() => {});
   }, []);
@@ -60,7 +67,7 @@ function App() {
     <header className="site-header">
       <div className="header-inner">
         <button className="brand" type="button" onClick={() => go('home')} aria-label="KKK Share">
-          <span className="brand-mark"><ArrowRightLeft size={18}/></span>
+          <span className="brand-mark"><ArrowRightLeft size={28} strokeWidth={2.9}/></span>
           <span>KKK <b>Share</b></span>
         </button>
         <div className="header-tools">
@@ -72,33 +79,24 @@ function App() {
       </div>
     </header>
     <main id="main" className={mode === 'home' ? 'landing' : 'workspace'}>
-      <div className="backdrop" aria-hidden="true"/>
-      {mode === 'home' ? <div className="home-content">
-        <div className="home-intro">
-          <div className="service-label"><span/><span>{t('Без регистрации', 'No sign-up')}</span></div>
-          <h1 ref={mainHeading} tabIndex={-1}>{t('Файлы и текст', 'Files and text')}<br/><em>{t('между устройствами', 'across devices')}</em></h1>
-          <p>{t('Отправьте презентацию, фото или текст. Откройте на другом устройстве по коду, ссылке или QR.', 'Send a presentation, a photo, or a note. Open it on another device with a code, link, or QR.')}</p>
+      {mode === 'home' ? <>
+        <div className="hero">
+          <div className="ribbon" aria-hidden="true"/>
+          <div className="hero-copy">
+            <h1 ref={mainHeading} tabIndex={-1}>{t('Файлы и текст.', 'Files and text.')}<br/><em>{t('С экрана на экран.', 'Screen to screen.')}</em></h1>
+            <p>{t('Передавайте по ссылке, коду или QR.', 'Send with a link, a code, or a QR code.')}<br/>{t('Работает без регистрации.', 'No sign-up needed.')}</p>
+            <div className="actions">
+              <button className="hero-button action-send" onClick={() => go('share')}>{t('Поделиться', 'Share')}<ArrowUpFromLine size={17} aria-hidden="true"/></button>
+              <button className="hero-button action-receive" onClick={() => go('receive')}>{t('Принять', 'Receive')}<ArrowDownToLine size={17} aria-hidden="true"/></button>
+            </div>
+          </div>
         </div>
-        <div className="actions">
-          <button className="action-card action-send" onClick={() => go('share')}>
-            <span className="action-icon"><ArrowUpFromLine size={23}/></span>
-            <span className="action-arrow"><ArrowUpRight size={21}/></span>
-            <strong>{t('Поделиться', 'Share')}</strong>
-            <small>{t('Загрузите файл или вставьте текст', 'Upload a file or paste text')}</small>
-          </button>
-          <button className="action-card action-receive" onClick={() => go('receive')}>
-            <span className="action-icon"><ArrowDownToLine size={23}/></span>
-            <span className="action-arrow"><ArrowUpRight size={21}/></span>
-            <strong>{t('Принять', 'Receive')}</strong>
-            <small>{t('Введите никнейм и код отправителя', 'Enter the sender’s nickname and code')}</small>
-          </button>
-        </div>
-        <div className="facts">
-          <span><ArrowUpFromLine size={16}/>{t(`До ${maxFile / 1048576} МиБ`, `Up to ${maxFile / 1048576} MiB`)}</span>
-          <span><ShieldCheck size={17}/>{t('Проверка файлов', 'File scanning')}</span>
-          <span><Clock3 size={16}/>{t('Автоудаление', 'Automatic expiry')}</span>
-        </div>
-      </div> : <div className="workspace-content">
+        <dl className="transfer-facts">
+          <div><dt>{t('Размер файла', 'File size')}</dt><dd>{t(`До ${maxFile / 1048576} МиБ`, `Up to ${maxFile / 1048576} MiB`)}</dd></div>
+          <div><dt>{t('Срок хранения', 'Retention')}</dt><dd>{t('15 мин — 24 ч', '15 min – 24 h')}</dd></div>
+          <div><dt>{t('Проверка файлов', 'File scanning')}</dt><dd>ClamAV</dd></div>
+        </dl>
+      </> : <div className="workspace-content">
         <button className="back" onClick={() => go('home')}><ArrowLeft size={17}/>{t('На главную', 'Back to home')}</button>
         <h1 ref={mainHeading} tabIndex={-1} className="workspace-heading">{mode === 'share' ? t('Поделиться', 'Share') : t('Принять', 'Receive')}</h1>
         <Suspense fallback={<div className="panel" role="status">{t('Открываем форму…', 'Opening form…')}</div>}>
