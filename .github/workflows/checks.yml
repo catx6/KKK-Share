@@ -35,13 +35,13 @@ jobs:
       - run: docker compose logs --tail=80
         if: failure()
       - name: Scan application image
-        uses: aquasecurity/trivy-action@0.35.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: kkk-share-app:local
           severity: HIGH,CRITICAL
           exit-code: '1'
       - name: Produce CycloneDX SBOM
-        uses: aquasecurity/trivy-action@0.35.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: kkk-share-app:local
           format: cyclonedx
