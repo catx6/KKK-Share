@@ -14,7 +14,7 @@ func TestFilenames(t *testing.T) {
 			t.Errorf("rejected %q", name)
 		}
 	}
-	for _, name := range []string{"", "note", "notes.html", "slides.pptm", "program.exe.zip", "notes.txt ", "bad\nname.txt", "image.svg"} {
+	for _, name := range []string{"", "note", "docx", "notes.html", "slides.pptm", "program.exe.zip", "notes.txt ", "bad\nname.txt", "image.svg"} {
 		if validFilename(name) {
 			t.Errorf("accepted %q", name)
 		}

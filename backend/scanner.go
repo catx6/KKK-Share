@@ -33,7 +33,7 @@ func validFilename(name string) bool {
 		return false
 	}
 	parts := strings.Split(strings.ToLower(name), ".")
-	if !slices.Contains(extensions, "."+parts[len(parts)-1]) {
+	if len(parts) < 2 || !slices.Contains(extensions, "."+parts[len(parts)-1]) {
 		return false
 	}
 	for _, part := range parts[1 : len(parts)-1] {
