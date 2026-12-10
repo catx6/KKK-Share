@@ -1,0 +1,24 @@
+# HTTP API
+
+Запросы с JSON используют `Content-Type: application/json`. Изменяющие запросы должны передавать `Origin` установленного сайта. Сервер возвращает объект `{"error":"code"}` и HTTP-статус при ошибке.
+
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /healthz` | Готовность PostgreSQL, Redis и ClamAV |
+| `GET /api/config` | Лимиты файла и текста в байтах |
+| `POST /api/transfers` | Резервация, ответ `{id, owner}` |
+| `PUT /api/transfers/{id}/content` | Бинарный поток, ответ `{transfer, code, link}` |
+| `GET /api/transfers/{id}/events` | Поток SSE авторизованного владельца с актуальными данными и историей |
+| `POST /api/transfers/{id}/manage` | Действие владельца |
+| `DELETE /api/transfers/{id}` | Удаление передачи владельцем |
+| `POST /api/receive` | Открытие сессии, данные передачи и HttpOnly cookie |
+| `POST /api/receive/{id}/text` | Содержимое текстовой передачи |
+| `GET /api/download/{id}` | Скачивание с действующей cookie получателя |
+| `POST /api/receive/{id}/report` | Жалоба, причина `other`, `malware` или `illegal` |
+| `DELETE /api/receive/{id}` | Закрытие сессии получателя |
+
+Создание принимает `nickname`, `kind` (`file` или `text`), `name`, `size`, необязательные `minutes`, `maxClaims` и `password`. Для загрузки нужен `application/octet-stream` и `Authorization: Bearer <owner>`. Тот же заголовок нужен для SSE и действий владельца.
+
+Действия принимают `{"action":"code"}`. Другие значения — `link` (выпустить новую ссылку и закрыть старые сессии), `revoke`, `pause`, `resume`, `extend`. Получение принимает `{nickname, code}` или `{link}`, с необязательным `password`. Значение `link` — токен из фрагмента, который обрабатывает интерфейс.
+
+Коды ошибок включают `not_found`, `password_required`, `password_wrong`, `used`, `size`, `format`, `blocked`, `scanner`, `rate`, `busy` и `services`.

@@ -1,0 +1,18 @@
+[Unit]
+Description=KKK Share dedicated Redis counters
+
+[Service]
+User=kkk-share
+Group=kkk-share
+RuntimeDirectory=kkk-share-redis
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/redis-server --port 0 --unixsocket /run/kkk-share-redis/redis.sock --unixsocketperm 700 --save "" --appendonly no --maxmemory 64mb --maxmemory-policy noeviction --dir /run/kkk-share-redis
+Restart=on-failure
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+MemoryMax=110M
+
+[Install]
+WantedBy=multi-user.target

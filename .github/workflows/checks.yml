@@ -1,0 +1,55 @@
+name: Checks
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: go vet ./... && go test -race ./... && go test -run='^$' -fuzz=FuzzFilename -fuzztime=15s
+        working-directory: backend
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        working-directory: backend
+      - run: npm ci && npm run build && npm audit --audit-level=high
+        working-directory: web
+      - name: Start isolated test services
+        run: |
+          umask 077
+          for name in DB_ADMIN_PASSWORD DB_APP_PASSWORD SHARE_SECRET; do
+            printf '%s=%s\n' "$name" "$(openssl rand -hex 32)" >> .env
+          done
+          docker compose up --wait --wait-timeout 420 --build
+      - run: npx playwright install --with-deps chromium && npm test
+        working-directory: web
+      - run: docker compose logs --tail=80
+        if: failure()
+      - name: Scan application image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: kkk-share-app:local
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Produce CycloneDX SBOM
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: kkk-share-app:local
+          format: cyclonedx
+          output: kkk-share.cdx.json
+          exit-code: '0'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: KKK Share SBOM
+          path: kkk-share.cdx.json
+      - run: docker compose down -v
+        if: always()

@@ -1,0 +1,35 @@
+[Unit]
+Description=KKK Share file transfer
+After=network.target kkk-share-db.service kkk-share-redis.service kkk-share-clam.service
+Wants=kkk-share-db.service kkk-share-redis.service kkk-share-clam.service
+
+[Service]
+Type=simple
+User=kkk-share
+Group=kkk-share
+SupplementaryGroups=clamav
+EnvironmentFile=/etc/kkk-share/service.env
+WorkingDirectory=/opt/kkk-share/current
+ExecStart=/opt/kkk-share/current/kkk-share
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+StateDirectory=kkk-share
+StateDirectoryMode=0700
+RuntimeDirectory=kkk-share
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+UMask=0077
+MemoryMax=350M
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

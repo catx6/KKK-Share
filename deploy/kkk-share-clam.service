@@ -1,0 +1,19 @@
+[Unit]
+Description=KKK Share dedicated ClamAV scanner
+After=clamav-freshclam.service
+
+[Service]
+User=clamav
+Group=clamav
+BindReadOnlyPaths=/etc/kkk-share/clamd.conf:/etc/clamav/clamd.conf
+ExecStart=/usr/sbin/clamd --config-file=/etc/clamav/clamd.conf
+Restart=on-failure
+RestartSec=10
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+MemoryMax=1450M
+
+[Install]
+WantedBy=multi-user.target

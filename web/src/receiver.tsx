@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { ArrowDownToLine, ArrowRight, FileText, Flag, KeyRound, ShieldCheck } from 'lucide-react';
+import { api, json } from './api';
+import type { Transfer } from './api';
+import { bytes, describeError } from './i18n';
+import type { Translate } from './i18n';
+import { CopyButton, Countdown, Notice, saveText } from './widgets';
+
+interface ReceiverProps { t: Translate; initialLink: string; onExit: () => void }
+
+export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
+  const [link, setLink] = useState(initialLink);
+  const [nickname, setNickname] = useState('');
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const [transfer, setTransfer] = useState<Transfer>();
+  const [text, setText] = useState<string>();
+  const [highlight, setHighlight] = useState(false);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(Boolean(initialLink));
+  const [reported, setReported] = useState(false);
+  const [reason, setReason] = useState('other');
+  const codeField = useRef<HTMLInputElement>(null);
+  const nicknameField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const sessionId = useRef('');
+  const opening = useRef<AbortController>(null);
+  const firstAccess = useRef(false);
+
+  useEffect(() => {
+    if (initialLink && !firstAccess.current) {
+      firstAccess.current = true;
+      history.replaceState(null, '', location.pathname);
+      void receive({ link: initialLink });
+    } else if (!initialLink) codeField.current?.focus();
+    return () => {
+      opening.current?.abort();
+      if (sessionId.current) void api(`/api/receive/${sessionId.current}`, { method: 'DELETE', keepalive: true }).catch(() => {});
+    };
+  // The fragment is consumed only on mount.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialLink]);
+
+  useEffect(() => { if (needsPassword) passwordField.current?.focus(); }, [needsPassword]);
+  useEffect(() => { if (transfer) resultHeading.current?.focus(); }, [transfer]);
+
+  async function receive(data: object) {
+    if (opening.current) return;
+    const controller = new AbortController();
+    opening.current = controller;
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await api<Transfer>('/api/receive', json(data, controller.signal));
+      sessionId.current = result.id;
+      setTransfer(result);
+      setLink('');
+      setCode('');
+      setPassword('');
+    } catch (reason) {
+      if (controller.signal.aborted) return;
+      const name = reason instanceof Error ? reason.message : 'network';
+      if (name === 'password_required' || name === 'password_wrong') setNeedsPassword(true);
+      else if (name === 'not_found') { setLink(''); setNeedsPassword(false); }
+      setMessage(name);
+    } finally {
+      opening.current = null;
+      setBusy(false);
+    }
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!link && code.length !== 6) { codeField.current?.focus(); setMessage('invalid'); return; }
+    void receive(link ? { link, password } : { nickname, code, password });
+  }
+
+  function edit() {
+    setLink(''); setPassword(''); setNeedsPassword(false); setMessage('');
+    requestAnimationFrame(() => nicknameField.current?.focus());
+  }
+
+  async function openText() {
+    if (!transfer || busy) return;
+    setBusy(true); setMessage('');
+    try {
+      const result = await api<{ text: string }>(`/api/receive/${transfer.id}/text`, json({}));
+      setText(result.text);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'network');
+    } finally { setBusy(false); }
+  }
+
+  async function end() {
+    setBusy(true);
+    try {
+      if (sessionId.current) await api(`/api/receive/${sessionId.current}`, { method: 'DELETE' });
+      sessionId.current = '';
+      onExit();
+    } catch {
+      setTransfer(undefined);
+      setText(undefined);
+      setMessage('session');
+    } finally { setBusy(false); }
+  }
+
+  async function report(event: FormEvent) {
+    event.preventDefault();
+    if (!transfer) return;
+    setBusy(true); setMessage('');
+    try {
+      await api(`/api/receive/${transfer.id}/report`, json({ reason }));
+      setReported(true);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'network');
+    } finally { setBusy(false); }
+  }
+
+  if (transfer) return <section className="panel result-panel">
+    <div className="result-top"><span className="panel-icon"><FileText size={23}/></span>
+      <div><h2 ref={resultHeading} tabIndex={-1}>{transfer.kind === 'file' ? transfer.name : t('Текст', 'Text')}</h2>
+      <p>{transfer.nickname} · {bytes(transfer.size, t)}{transfer.kind === 'file' && ` · ${transfer.name.split('.').at(-1)?.toUpperCase()}`}</p></div>
+      <Countdown until={transfer.expires} t={t}/>
+    </div>
+    {transfer.kind === 'file' && <>
+      <p className="scan-note"><ShieldCheck size={17}/>{t('Угроз не обнаружено', 'No threats detected')}</p>
+      <a className="primary full" href={`/api/download/${transfer.id}`} download>{t('Скачать файл', 'Download file')}<ArrowDownToLine size={19}/></a>
+    </>}
+    {transfer.kind === 'text' && (text === undefined ?
+      <button className="primary full" disabled={busy} onClick={() => void openText()}>{t('Открыть текст', 'Open text')}<ArrowRight size={19}/></button> :
+      <><pre className="text-preview" tabIndex={0} aria-label={t('Полученный текст', 'Received text')}>{highlight ? <Highlighted text={text}/> : text}</pre>
+        <div className="button-group"><CopyButton value={text} label={t('Скопировать текст', 'Copy text')} t={t}/>
+          <button className="secondary" onClick={() => saveText(text)}><ArrowDownToLine size={17}/>{t('Скачать TXT', 'Download TXT')}</button>
+          <button className="secondary" aria-pressed={highlight} onClick={() => setHighlight(!highlight)}>{t('Подсветка кода', 'Highlight code')}</button>
+        </div></>)}
+    <details className="settings"><summary><Flag size={16}/>{t('Пожаловаться', 'Report transfer')}</summary>
+      {reported ? <p role="status">{t('Жалоба отправлена.', 'Report submitted.')}</p> :
+        <form className="report-form" onSubmit={(event) => void report(event)}>
+          <label className="field">{t('Причина', 'Reason')}
+            <select value={reason} onChange={(event) => setReason(event.target.value)}>
+              <option value="other">{t('Другая причина', 'Other reason')}</option>
+              <option value="malware">{t('Вредоносное содержимое', 'Malicious content')}</option>
+              <option value="illegal">{t('Незаконное содержимое', 'Illegal content')}</option>
+            </select></label>
+          <button className="secondary" disabled={busy}>{t('Отправить жалобу', 'Submit report')}</button>
+        </form>}
+    </details>
+    <Notice message={message ? describeError(new Error(message), t) : ''}/>
+    <button className="inline-button" disabled={busy} onClick={() => void end()}>{t('Завершить сеанс', 'End session')}<ArrowRight size={16}/></button>
+  </section>;
+
+  if (link && !needsPassword && !message) return <section className="panel progress-panel" role="status">
+    <span className="panel-icon"><ShieldCheck size={22}/></span><h2>{t('Проверяем ссылку', 'Checking the link')}</h2>
+  </section>;
+
+  return <form className="panel form-panel receive-panel" onSubmit={submit}>
+    {needsPassword ? <>
+      <span className="panel-icon"><KeyRound size={23}/></span>
+      <h2>{t('Введите пароль', 'Enter the password')}</h2>
+      <label className="field">{t('Пароль отправителя', 'Password from sender')}
+        <input ref={passwordField} required type="password" maxLength={128} autoComplete="off" value={password}
+          onChange={(event) => setPassword(event.target.value)}/>
+      </label>
+    </> : !link ? <>
+      <label className="field">{t('Никнейм отправителя', 'Sender’s nickname')}
+        <input ref={nicknameField} required minLength={3} maxLength={32} autoComplete="off" autoCapitalize="none" spellCheck={false}
+          pattern="[A-Za-z0-9_\\-]{3,32}" value={nickname} onChange={(event) => setNickname(event.target.value)}
+          placeholder={t('Например, student_01', 'For example, student_01')}/>
+      </label>
+      <label className="field">{t('Шестизначный код', 'Six-digit code')}
+        <span className="code-input">
+          <input ref={codeField} inputMode="numeric" autoComplete="one-time-code" value={code}
+            onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+            onPaste={(event) => { event.preventDefault(); setCode(event.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6)); }}/>
+          <span className="code-slots" aria-hidden="true">{Array.from({ length: 6 }, (_, index) =>
+            <span className={index === Math.min(code.length, 5) ? 'slot active' : 'slot'} key={index}>{code[index] || '·'}</span>)}</span>
+        </span>
+        <span className="form-note">{t('Код можно вставить целиком.', 'You can paste the entire code.')}</span>
+      </label>
+    </> : null}
+    <Notice message={message && !(needsPassword && message === 'password_required') ? describeError(new Error(message), t) : ''}/>
+    <button className="primary full" disabled={busy}>{busy ? t('Проверяем…', 'Checking…') : t('Принять', 'Receive')}<ArrowRight size={19}/></button>
+    {(needsPassword || link) && <button type="button" className="inline-button" onClick={edit}>{t('Ввести другой код', 'Enter a different code')}</button>}
+    {sessionId.current && <button type="button" className="inline-button" onClick={() => void end()}>{t('Повторить завершение сеанса', 'Retry closing session')}</button>}
+  </form>;
+}
+
+function Highlighted({ text }: { text: string }) {
+  const pattern = /(?:"[^"\r\n]*"|'[^'\r\n]*'|\b(?:async|await|class|const|def|else|fn|for|func|function|if|import|let|package|return|var|while)\b|\b\d+(?:\.\d+)?\b)/g;
+  const parts: React.ReactNode[] = [];
+  let previous = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (parts.length >= 1000) break;
+    parts.push(text.slice(previous, match.index), <span className="code-token" key={match.index}>{match[0]}</span>);
+    previous = match.index + match[0].length;
+  }
+  parts.push(text.slice(previous));
+  return parts;
+}
