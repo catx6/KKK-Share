@@ -16,7 +16,7 @@
 cp .env.example .env
 ```
 
-Заполните `DB_ADMIN_PASSWORD`, `DB_APP_PASSWORD` и `SHARE_SECRET` тремя разными значениями из `openssl rand -hex 32`. Затем запустите:
+Заполните `DB_ADMIN_PASSWORD`, `DB_APP_PASSWORD` и `SHARE_SECRET` тремя разными значениями из `openssl rand -hex 32`. После этого запустите Compose.
 
 ```bash
 docker compose up --wait --build

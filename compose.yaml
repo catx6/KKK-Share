@@ -105,7 +105,7 @@ services:
       redis: {condition: service_healthy}
       scanner: {condition: service_healthy}
     healthcheck:
-      test: [CMD-SHELL, 'wget -q -O /dev/null --header="Host: ${PUBLIC_HOST:-localhost:8080}" http://127.0.0.1:9000/healthz']
+      test: [CMD, /usr/local/bin/kkk-share, -healthcheck]
       interval: 10s
       timeout: 5s
       retries: 6

@@ -189,7 +189,36 @@ func run() error {
 	}
 }
 
+func containerHealthcheck() error {
+	origin, err := url.Parse(env("PUBLIC_ORIGIN", "http://localhost:8080"))
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:9000/healthz", nil)
+	if err != nil {
+		return err
+	}
+	request.Host = origin.Host
+	client := &http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{}}
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("unhealthy HTTP status %d", response.StatusCode)
+	}
+	return nil
+}
+
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "-healthcheck" {
+		if err := containerHealthcheck(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	if err := run(); err != nil {
 		slog.Error("server stopped", "error", err.Error())

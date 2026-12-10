@@ -10,11 +10,14 @@ WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /kkk-share .
+RUN mkdir -p /image/var/lib/kkk-share && chmod 700 /image/var/lib/kkk-share \
+    && touch /image/var/lib/kkk-share/.keep \
+    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /kkk-share .
 
-FROM alpine:3.23
-RUN addgroup -S -g 11001 share && adduser -S -D -H -u 11001 -G share share \
-    && install -d -o 11001 -g 11001 -m 700 /var/lib/kkk-share
+# The application is static. Include the cert bundle for optional TLS connections.
+FROM scratch
+COPY --from=backend /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=backend --chown=11001:11001 /image/var/lib/ /var/lib/
 COPY --from=backend /kkk-share /usr/local/bin/kkk-share
 COPY --from=frontend /src/dist /srv/www
 USER 11001:11001
