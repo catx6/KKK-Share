@@ -51,10 +51,16 @@ test('two browsers transfer a scanned file using the six-digit code', async ({ b
     await recipient.getByRole('button', { name: /^Принять/ }).click();
     await expect(recipient.getByLabel('Шестизначный код')).toBeFocused();
     await recipient.getByLabel('Никнейм отправителя').fill(nickname.toUpperCase());
-    await recipient.getByLabel('Шестизначный код').fill(code.slice(0, 3) + '-' + code.slice(3));
     await recipient.getByLabel('Ваш никнейм (по желанию)').fill('test_receiver');
-    await recipient.getByRole('button', { name: 'Принять', exact: true }).click();
+    await recipient.evaluate(() => {
+      const form = document.querySelector('.receive-panel')!;
+      new MutationObserver(() => {
+        if (form.getAttribute('data-code-feedback') === 'valid') document.body.dataset.validCodeObserved = 'true';
+      }).observe(form, { attributes: true, attributeFilter: ['data-code-feedback'] });
+    });
+    await recipient.getByLabel('Шестизначный код').fill(code.slice(0, 3) + '-' + code.slice(3));
     await expect(recipient.getByRole('heading', { name: 'Доклад.txt' })).toBeVisible();
+    await expect(recipient.locator('body')).toHaveAttribute('data-valid-code-observed', 'true');
     const [download] = await Promise.all([
       recipient.waitForEvent('download'),
       recipient.getByRole('link', { name: 'Скачать файл' }).click(),
@@ -138,9 +144,17 @@ test('invalid code gives a useful error and no cross-origin creation', async ({ 
   await page.goto('/');
   await page.getByRole('button', { name: /^Принять/ }).click();
   await page.getByLabel('Никнейм отправителя').fill(unique());
-  await page.getByLabel('Шестизначный код').fill('000000');
+  const autoCheck = page.waitForResponse(response => response.url().endsWith('/api/receive') && response.status() === 404);
+  const codeField = page.getByLabel('Шестизначный код');
+  await codeField.fill('000000');
+  await autoCheck;
+  await expect(codeField).toHaveValue('000000');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'Принять', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Передача не найдена');
+  await expect(codeField).toHaveValue('');
+  await expect(codeField).toHaveAttribute('aria-invalid', 'true');
+  await expect(codeField).toBeFocused();
   const response = await request.post('/api/transfers', { data: {} });
   expect(response.status()).toBe(403);
 });

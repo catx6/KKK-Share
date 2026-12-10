@@ -124,7 +124,7 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
       done ? t('Подготавливаем передачу', 'Preparing your transfer') : t('Передаём данные', 'Uploading your transfer');
     return <section className="panel progress-panel" aria-live="polite">
       <span className="panel-icon"><Upload size={23}/></span>
-      <h2>{label}</h2>
+      <h2 key={label} className="stage-heading">{label}</h2>
       <p>{kind === 'file' ? file?.name : t('Текст', 'Text')}</p>
       <progress aria-label={done ? label : t('Загрузка', 'Upload progress')} value={done ? undefined : progress.loaded} max={progress.total}/>
       {!done && <div className="progress-caption"><span>{bytes(progress.loaded, t)} / {bytes(progress.total, t)}</span>
@@ -238,7 +238,7 @@ function SenderResult({ t, result, current, owner, activity, heading, onExit, up
 
   const visibleQR = showQR && qr?.url === url ? qr : undefined;
 
-  return <section className="panel result-panel">
+  return <section className="panel result-panel workflow-result">
     <div className="result-top"><span className="panel-icon"><Check size={23}/></span>
       <div><h2 ref={heading} tabIndex={-1}>{current.state === 'paused' ? t('Передача на паузе', 'Transfer paused') : t('Передача готова', 'Ready to share')}</h2>
         <p>{current.kind === 'file' ? current.name : t('Текст', 'Text')} · {bytes(current.size, t)}</p>

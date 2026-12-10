@@ -329,3 +329,30 @@ progress { accent-color: var(--accent); width: 100%; height: 16px; }
 
 .share-address { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .share-address b { margin-inline-end: 6px; color: var(--ink); }
+
+:root { --success: #176745; --success-bg: #e6f4eb; }
+:root[data-theme='dark'] { --success: #8ce2b1; --success-bg: #10251c; }
+.receive-panel .slot { transition: color var(--motion-press), background var(--motion-press), border-color var(--motion-press); }
+.receive-panel[data-code-feedback='valid'] .slot {
+  color: var(--success); background: var(--success-bg); border-color: var(--success); box-shadow: none;
+}
+.receive-panel[data-code-feedback='invalid'] :is(.slot, .code-nickname input) {
+  color: var(--danger); background: var(--danger-bg); border-color: var(--danger); box-shadow: none;
+}
+.receive-panel[data-code-feedback='invalid'] :is(.code-input, .code-nickname input) {
+  animation: code-rejected 270ms var(--motion-enter) both;
+}
+.code-accepted { margin: 0; color: var(--success); }
+.receive-result, .workflow-result { animation: receive-arrival var(--motion-workflow) var(--motion-enter) both; }
+.receive-result .result-top > .panel-icon, .workflow-result .result-top > .panel-icon { color: var(--success); background: var(--success-bg); }
+@keyframes code-rejected {
+  0%, 100% { transform: none; }
+  24% { transform: translateX(-4px); }
+  48% { transform: translateX(4px); }
+  72% { transform: translateX(-2px); }
+}
+.stage-heading { animation: enter var(--motion-feedback) var(--motion-enter) both; }
+@keyframes receive-arrival {
+  from { opacity: .45; transform: translateY(9px) scale(.99); }
+  to { opacity: 1; transform: none; }
+}
