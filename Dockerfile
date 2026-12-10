@@ -12,7 +12,7 @@ RUN go mod download
 COPY backend/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /kkk-share .
 
-FROM alpine:3.23
+FROM alpine:3.25
 RUN addgroup -S -g 11001 share && adduser -S -D -H -u 11001 -G share share \
     && install -d -o 11001 -g 11001 -m 700 /var/lib/kkk-share
 COPY --from=backend /kkk-share /usr/local/bin/kkk-share
