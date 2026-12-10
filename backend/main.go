@@ -37,6 +37,9 @@ var schema string
 //go:embed migrations/002.sql
 var recipientSchema string
 
+//go:embed migrations/003.sql
+var approvalSchema string
+
 const maxText = 64 << 10
 
 var (
@@ -113,7 +116,7 @@ func run() error {
 			return err
 		}
 		defer tx.Rollback(startup)
-		if _, err := tx.Exec(startup, schema+recipientSchema); err != nil {
+		if _, err := tx.Exec(startup, schema+recipientSchema+approvalSchema); err != nil {
 			return err
 		}
 		return tx.Commit(startup)
@@ -172,6 +175,19 @@ func run() error {
 	}
 	app.cleanup(startup)
 	go app.cleanupLoop(ctx)
+
+	bot, err := configureTelegram(app)
+	if err != nil {
+		slog.Warn("telegram admin disabled", "reason", err.Error())
+	} else if bot != nil {
+		botCtx, cancel := context.WithCancel(ctx)
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			bot.poll(botCtx)
+		}()
+		defer func() { cancel(); <-stopped }()
+	}
 
 	server := &http.Server{
 		Addr: env("LISTEN", "127.0.0.1:8080"), Handler: app.routes(),
@@ -246,6 +262,7 @@ func (app *application) routes() http.Handler {
 	mux.HandleFunc("POST /api/transfers/{id}/manage", app.manage)
 	mux.HandleFunc("DELETE /api/transfers/{id}", app.delete)
 	mux.HandleFunc("POST /api/receive", app.receive)
+	mux.HandleFunc("GET /api/receive/{id}/status", app.receiveStatus)
 	mux.HandleFunc("POST /api/receive/{id}/text", app.textContent)
 	mux.HandleFunc("POST /api/receive/{id}/report", app.report)
 	mux.HandleFunc("DELETE /api/receive/{id}", app.closeSession)

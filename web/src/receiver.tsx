@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowDownToLine, ArrowRight, FileText, Flag, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowDownToLine, ArrowRight, FileText, Flag, Hourglass, KeyRound, ShieldCheck } from 'lucide-react';
 import { api, json } from './api';
-import type { Transfer } from './api';
+import type { PendingTransfer, Reception, Transfer } from './api';
 import { bytes, describeError } from './i18n';
 import type { Translate } from './i18n';
 import { CopyButton, Countdown, Notice, saveText } from './widgets';
@@ -16,6 +16,8 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [needsPassword, setNeedsPassword] = useState(false);
+  const [pending, setPending] = useState<PendingTransfer>();
+  const [waitError, setWaitError] = useState('');
   const [transfer, setTransfer] = useState<Transfer>();
   const [text, setText] = useState<string>();
   const [highlight, setHighlight] = useState(false);
@@ -49,7 +51,7 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
   }, [initialLink]);
 
   useEffect(() => { if (needsPassword) passwordField.current?.focus(); }, [needsPassword]);
-  useEffect(() => { if (transfer) resultHeading.current?.focus(); }, [transfer]);
+  useEffect(() => { if (transfer || pending) resultHeading.current?.focus(); }, [transfer, pending]);
 
   function rejectCode(error: string) {
     setCode('');
@@ -57,6 +59,34 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
     setMessage(error);
     codeField.current?.focus();
   }
+
+  useEffect(() => {
+    if (!pending) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      if (!pending) return;
+      try {
+        const status = await api<Reception>(`/api/receive/${pending.id}/status`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (!status.pending) {
+          setPending(undefined);
+          setTransfer(status);
+          return;
+        }
+      } catch (reason) {
+        if (controller.signal.aborted) return;
+        const error = reason instanceof Error ? reason.message : 'network';
+        if (error === 'not_found' || Date.now() >= Date.parse(pending.expires)) {
+          setWaitError('not_found');
+          return;
+        }
+      }
+      timer = setTimeout(() => void check(), 2500);
+    }
+    timer = setTimeout(() => void check(), 850);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [pending]);
 
   async function acknowledgeCode(signal: AbortSignal) {
     setCodeFeedback('valid');
@@ -73,10 +103,11 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
     setBusy(true);
     setMessage('');
     try {
-      const result = await api<Transfer>('/api/receive', json(data, controller.signal));
+      const result = await api<Reception>('/api/receive', json(data, controller.signal));
       sessionId.current = result.id;
       if (checkCode && !await acknowledgeCode(controller.signal)) return;
-      setTransfer(result);
+      if (result.pending) { setWaitError(''); setPending(result); }
+      else setTransfer(result);
       setLink('');
       setCode('');
       setPassword('');
@@ -102,12 +133,12 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
   }
 
   const verifyAutomatically = useEffectEvent(() => {
-    if (link || needsPassword || transfer || opening.current || code.length !== 6) return;
+    if (link || needsPassword || transfer || pending || opening.current || code.length !== 6) return;
     if (!/^[A-Za-z0-9_-]{3,32}$/.test(nickname) || (recipient && !/^[A-Za-z0-9_-]{3,32}$/.test(recipient))) return;
     if (rejectedCode.current !== codeKey) void receive({ nickname, code, recipient }, 'auto');
   });
 
-  useEffect(() => { verifyAutomatically(); }, [link, needsPassword, transfer, nickname, code, recipient]);
+  useEffect(() => { verifyAutomatically(); }, [link, needsPassword, transfer, pending, nickname, code, recipient]);
 
   function updateCode(value: string) {
     const next = value.replace(/\D/g, '').slice(0, 6);
@@ -153,7 +184,8 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
     } catch {
       setTransfer(undefined);
       setText(undefined);
-      setMessage('session');
+      if (pending) setWaitError('session');
+      else setMessage('session');
     } finally { setBusy(false); }
   }
 
@@ -168,6 +200,19 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
       setMessage(error instanceof Error ? error.message : 'network');
     } finally { setBusy(false); }
   }
+
+  if (pending) return <section className="panel result-panel">
+    <div className="result-top">
+      <span className="panel-icon"><Hourglass size={22}/></span>
+      <div>
+        <h2 tabIndex={-1} ref={resultHeading}>{waitError ? t('Ожидание завершено', 'Waiting ended') : t('Ждём разрешения', 'Awaiting approval')}</h2>
+        {!waitError && <p>{t('Отправитель должен разрешить передачу.', 'The sender needs to allow the transfer.')}</p>}
+      </div>
+      <Countdown until={pending.expires} t={t}/>
+    </div>
+    <Notice message={waitError ? describeError(new Error(waitError), t) : ''}/>
+    <button className="inline-button" disabled={busy} onClick={() => void end()}>{t('Завершить сеанс', 'End session')}<ArrowRight size={16}/></button>
+  </section>;
 
   if (transfer) return <section className="panel result-panel receive-result">
     <div className="result-top"><span className="panel-icon"><FileText size={23}/></span>

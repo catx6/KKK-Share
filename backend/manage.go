@@ -14,9 +14,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+type approvalRequest struct {
+	ID        string `json:"id"`
+	Recipient string `json:"recipient,omitempty"`
+}
+
 type snapshot struct {
-	Transfer details      `json:"transfer"`
-	Events   []eventEntry `json:"events"`
+	Transfer  details           `json:"transfer"`
+	Events    []eventEntry      `json:"events"`
+	Approvals []approvalRequest `json:"approvals"`
 }
 
 func (app *application) ownerSnapshot(ctx context.Context, id, owner string) (snapshot, error) {
@@ -30,6 +36,16 @@ func (app *application) ownerSnapshot(ctx context.Context, id, owner string) (sn
 		return result, err
 	}
 	result.Events, err = pgx.CollectRows(rows, pgx.RowToStructByPos[eventEntry])
+	if err != nil {
+		return result, err
+	}
+	rows, err = app.db.Query(ctx, `SELECT s.approval_id,s.recipient FROM sessions s JOIN transfers t ON t.id=s.transfer_id
+ WHERE t.id=$1 AND t.state='ready' AND t.expires_at>now() AND s.generation=t.generation
+ AND s.expires_at>now() AND NOT s.approved AND s.approval_id IS NOT NULL ORDER BY s.approval_id`, id)
+	if err != nil {
+		return result, err
+	}
+	result.Approvals, err = pgx.CollectRows(rows, pgx.RowToStructByPos[approvalRequest])
 	return result, err
 }
 
@@ -99,7 +115,9 @@ func (app *application) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Action string `json:"action"`
+		Action      string `json:"action"`
+		Request     string `json:"request,omitempty"`
+		AutoApprove *bool  `json:"autoApprove,omitempty"`
 	}
 	if !jsonBody(w, r, &req) {
 		return
@@ -120,6 +138,30 @@ func (app *application) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case "approve":
+		if !idPattern.MatchString(req.Request) || result.Transfer.State != "ready" {
+			fail(w, 400, "invalid")
+			return
+		}
+		tag, approveErr := tx.Exec(ctx, `UPDATE sessions s SET approved=true FROM transfers t
+ WHERE s.transfer_id=$1 AND s.approval_id=$2 AND s.expires_at>now()
+ AND t.id=s.transfer_id AND s.generation=t.generation`, id, req.Request)
+		if approveErr == nil && tag.RowsAffected() == 0 {
+			fail(w, 404, "not_found")
+			return
+		}
+		err = approveErr
+	case "approval-mode":
+		if req.AutoApprove == nil {
+			fail(w, 400, "invalid")
+			return
+		}
+		_, err = tx.Exec(ctx, "UPDATE transfers SET auto_approve=$2 WHERE id=$1", id, *req.AutoApprove)
+		if err == nil && *req.AutoApprove {
+			_, err = tx.Exec(ctx, `UPDATE sessions s SET approved=true FROM transfers t
+ WHERE s.transfer_id=$1 AND NOT s.approved AND s.expires_at>now()
+ AND t.id=s.transfer_id AND s.generation=t.generation`, id)
+		}
 	case "code":
 		result.Code, err = app.mint(ctx, tx, result.Transfer)
 	case "link":

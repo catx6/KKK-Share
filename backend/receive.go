@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"mime"
 	"net/http"
@@ -128,8 +129,13 @@ func (app *application) receive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw := token()
-	_, err = tx.Exec(ctx, `INSERT INTO sessions(token_hash,transfer_id,generation,expires_at,recipient)
-  VALUES($1,$2,$3,least($4,now()+interval '10 minutes'),$5)`, app.digest("session", raw), id, generation, d.Expires, req.Recipient)
+	var approvalID string
+	if !d.AutoApprove {
+		approvalID = hex.EncodeToString(randomBytes(16))
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO sessions(token_hash,transfer_id,generation,expires_at,recipient,approved,approval_id)
+  VALUES($1,$2,$3,least($4,now()+interval '10 minutes'),$5,$6,nullif($7,''))`,
+		app.digest("session", raw), id, generation, d.Expires, req.Recipient, d.AutoApprove, approvalID)
 	if err == nil {
 		err = record(ctx, tx, id, "access")
 	}
@@ -142,10 +148,49 @@ func (app *application) receive(w http.ResponseWriter, r *http.Request) {
 	}
 	app.notify(id)
 	app.sessionCookie(w, id, raw, 600)
+	sendReception(w, d, d.AutoApprove)
+}
+
+func sendReception(w http.ResponseWriter, d details, approved bool) {
+	if !approved {
+		send(w, 200, struct {
+			ID      string    `json:"id"`
+			Expires time.Time `json:"expires"`
+			Pending bool      `json:"pending"`
+		}{d.ID, d.Expires, true})
+		return
+	}
 	d.CodeExpires = nil
 	d.Claims = 0
 	d.MaxClaims = 0
+	d.AutoApprove = false
 	send(w, 200, d)
+}
+
+func (app *application) receiveStatus(w http.ResponseWriter, r *http.Request) {
+	id, hash := app.session(r)
+	if hash == "" {
+		fail(w, 404, "not_found")
+		return
+	}
+	if !app.allow(w, r, "receive-status", app.client(r), 120, time.Minute) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	var d details
+	var approved bool
+	err := app.db.QueryRow(ctx, `SELECT `+detailColumns+`,s.approved FROM transfers
+ JOIN LATERAL (SELECT approved,claimed FROM sessions WHERE transfer_id=transfers.id
+  AND generation=transfers.generation AND token_hash=$2 AND expires_at>now()) s ON true
+ WHERE transfers.id=$1 AND state='ready' AND transfers.expires_at>now()
+ AND (s.claimed OR max_claims=0 OR claims<max_claims)`,
+		id, hash).Scan(append(d.fields(), &approved)...)
+	if err != nil {
+		claimError(w, err)
+		return
+	}
+	sendReception(w, d, approved)
 }
 
 func (app *application) sessionCookie(w http.ResponseWriter, id, value string, age int) {
@@ -172,9 +217,13 @@ func (app *application) closeSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if hash != "" {
-		if _, err := app.db.Exec(r.Context(), `DELETE FROM sessions WHERE transfer_id=$1 AND token_hash=$2`, id, hash); err != nil {
+		tag, err := app.db.Exec(r.Context(), `DELETE FROM sessions WHERE transfer_id=$1 AND token_hash=$2`, id, hash)
+		if err != nil {
 			dbFail(w, err)
 			return
+		}
+		if tag.RowsAffected() > 0 {
+			app.notify(id)
 		}
 	}
 	app.sessionCookie(w, id, "", -1)
@@ -182,6 +231,7 @@ func (app *application) closeSession(w http.ResponseWriter, r *http.Request) {
 }
 
 var errClaimed = errors.New("transfer allowance exhausted")
+var errApproval = errors.New("waiting for sender approval")
 
 // The caller commits after its content is available. The transfer lock serializes simultaneous first claims.
 func claim(ctx context.Context, tx pgx.Tx, id, hash, kind string, d *details) error {
@@ -191,11 +241,17 @@ func claim(ctx context.Context, tx pgx.Tx, id, hash, kind string, d *details) er
 	if err != nil {
 		return err
 	}
-	var existing bool
-	err = tx.QueryRow(ctx, `SELECT claimed FROM sessions WHERE token_hash=$1 AND transfer_id=$2
-  AND generation=$3 AND expires_at>now() FOR UPDATE`, hash, id, generation).Scan(&existing)
-	if err != nil || existing {
+	var existing, approved bool
+	err = tx.QueryRow(ctx, `SELECT claimed,approved FROM sessions WHERE token_hash=$1 AND transfer_id=$2
+  AND generation=$3 AND expires_at>now() FOR UPDATE`, hash, id, generation).Scan(&existing, &approved)
+	if err != nil {
 		return err
+	}
+	if !approved {
+		return errApproval
+	}
+	if existing {
+		return nil
 	}
 	if d.MaxClaims > 0 && d.Claims >= d.MaxClaims {
 		return errClaimed
@@ -211,6 +267,8 @@ func claimError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		fail(w, 404, "not_found")
+	case errors.Is(err, errApproval):
+		fail(w, 403, "approval_required")
 	case errors.Is(err, errClaimed):
 		fail(w, 410, "used")
 	default:
@@ -389,7 +447,7 @@ func (app *application) report(w http.ResponseWriter, r *http.Request) {
 	}
 	tag, err := app.db.Exec(r.Context(), `INSERT INTO abuse_reports(transfer_id,reason)
  SELECT t.id,$3 FROM transfers t JOIN sessions s ON t.id=s.transfer_id
- WHERE t.id=$1 AND s.token_hash=$2 AND s.generation=t.generation AND s.expires_at>now()
+ WHERE t.id=$1 AND s.token_hash=$2 AND s.generation=t.generation AND s.expires_at>now() AND s.approved
  ON CONFLICT(transfer_id) DO UPDATE SET reason=abuse_reports.reason`, id, hash, input.Reason)
 	if err != nil {
 		dbFail(w, err)

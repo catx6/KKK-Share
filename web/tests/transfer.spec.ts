@@ -14,7 +14,7 @@ async function sender(page: Page, nickname: string) {
 async function setupDirect(request: APIRequestContext, base: string, override: object = {}) {
   const text = 'sample from Playwright';
   const create = await request.post('/api/transfers', {
-    headers: { Origin: base }, data: { nickname: unique(), kind: 'text', size: Buffer.byteLength(text), ...override },
+    headers: { Origin: base }, data: { nickname: unique(), kind: 'text', size: Buffer.byteLength(text), autoApprove: true, ...override },
   });
   expect(create.status()).toBe(201);
   const owner = await create.json();
@@ -59,8 +59,11 @@ test('two browsers transfer a scanned file using the six-digit code', async ({ b
       }).observe(form, { attributes: true, attributeFilter: ['data-code-feedback'] });
     });
     await recipient.getByLabel('Шестизначный код').fill(code.slice(0, 3) + '-' + code.slice(3));
-    await expect(recipient.getByRole('heading', { name: 'Доклад.txt' })).toBeVisible();
+    await expect(recipient.getByRole('heading', { name: 'Ждём разрешения' })).toBeVisible();
     await expect(recipient.locator('body')).toHaveAttribute('data-valid-code-observed', 'true');
+    await expect(recipient.getByRole('link', { name: 'Скачать файл' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Разрешить передачу' }).click();
+    await expect(recipient.getByRole('heading', { name: 'Доклад.txt' })).toBeVisible();
     const [download] = await Promise.all([
       recipient.waitForEvent('download'),
       recipient.getByRole('link', { name: 'Скачать файл' }).click(),
@@ -90,6 +93,7 @@ test('direct short link keeps password protection and displays text literally', 
   await page.getByLabel('Текст, ссылка или код').fill(contents);
   await page.getByText('Настройки передачи').click();
   await page.getByLabel('Пароль', { exact: true }).fill(secret);
+  await page.getByRole('checkbox', { name: 'Автоподтверждение' }).check();
   const [created, ready] = await Promise.all([
     page.waitForResponse((response) => response.url().endsWith('/api/transfers') && response.request().method() === 'POST'),
     page.waitForResponse((response) => response.url().endsWith('/content') && response.request().method() === 'PUT'),
@@ -202,4 +206,48 @@ test('server sets guest expiry when ready and rejects longer durations', async (
     expect(expiry).toBeGreaterThanOrEqual(started + 58_000);
     expect(expiry).toBeLessThanOrEqual(Date.now() + 62_000);
   } finally { await discard(request, base, owner); }
+});
+
+test('a pending session cannot read text, and owner approval only grants its assigned session', async ({ playwright, request, baseURL }) => {
+  const base = baseURL!;
+  const { owner, result, text } = await setupDirect(request, base, { autoApprove: false });
+  const a = await playwright.request.newContext({ baseURL: base, extraHTTPHeaders: { Origin: base } });
+  const b = await playwright.request.newContext({ baseURL: base, extraHTTPHeaders: { Origin: base } });
+  try {
+    for (const [client, recipient] of [[a, 'guest_one'], [b, 'guest_two']] as const) {
+      const open = await client.post('/api/receive', { data: { link: result.link, recipient } });
+      expect(await open.json()).toEqual({ id: owner.id, expires: result.transfer.expires, pending: true });
+      const read = await client.post(`/api/receive/${owner.id}/text`, { data: {} });
+      expect(read.status()).toBe(403);
+      expect(await read.json()).toEqual({ error: 'approval_required' });
+    }
+    const events = await fetch(`${base}/api/transfers/${owner.id}/events`, { headers: { Authorization: `Bearer ${owner.owner}` } });
+    const stream = events.body!.getReader();
+    let snapshot: { approvals: { id: string; recipient: string }[] };
+    try {
+      let event = '';
+      const decoder = new TextDecoder();
+      while (!event.includes('\n\n')) {
+        const part = await stream.read();
+        if (part.done) throw new Error('Owner event stream ended');
+        event += decoder.decode(part.value, { stream: true });
+      }
+      snapshot = JSON.parse(event.split('\n\n')[0].slice('data: '.length));
+    } finally { await stream.cancel(); }
+    const approvalId = snapshot.approvals.find(item => item.recipient === 'guest_one')!.id;
+    const management = `/api/transfers/${owner.id}/manage`;
+    const approve = { action: 'approve', request: approvalId };
+    expect((await a.post(management, { data: approve })).status()).toBe(404);
+    const headers = { Origin: base, Authorization: `Bearer ${owner.owner}` };
+    expect((await request.post(management, { headers, data: approve })).ok()).toBeTruthy();
+    expect((await a.get(`/api/receive/${owner.id}/status`)).ok()).toBeTruthy();
+    expect(await (await a.post(`/api/receive/${owner.id}/text`, { data: {} })).json()).toEqual({ text });
+    expect((await b.post(`/api/receive/${owner.id}/text`, { data: {} })).status()).toBe(403);
+
+    expect((await request.post(management, { headers, data: { action: 'approval-mode', autoApprove: true } })).ok()).toBeTruthy();
+    expect(await (await b.post(`/api/receive/${owner.id}/text`, { data: {} })).json()).toEqual({ text });
+  } finally {
+    await Promise.all([a.dispose(), b.dispose()]);
+    await discard(request, base, owner);
+  }
 });

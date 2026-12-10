@@ -10,6 +10,7 @@ const errors: Record<string, [string, string]> = {
   scanner: ['Проверка файла сейчас недоступна. Попробуйте чуть позже.', 'File scanning is temporarily unavailable. Try again shortly.'],
   storage: ['Хранилище временно заполнено. Попробуйте позже.', 'Storage is temporarily full. Try again later.'],
   not_found: ['Передача не найдена. Проверьте код, ссылку или срок действия.', 'Transfer unavailable. Check the code, link, or expiration time.'],
+  approval_required: ['Сначала отправитель должен разрешить передачу.', 'The sender must allow the transfer first.'],
   used: ['Достигнут лимит получений этой передачи.', 'This transfer has reached its access limit.'],
   password_required: ['Эта передача защищена паролем.', 'This transfer is password-protected.'],
   password_wrong: ['Пароль не подошёл. Попробуйте ещё раз.', 'That password did not match. Try again.'],

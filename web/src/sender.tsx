@@ -5,7 +5,7 @@ import {
   QrCode, Settings2, Trash2, Upload, X,
 } from 'lucide-react';
 import { api, auth, json, ownerPath, readEvents, upload } from './api';
-import type { Activity, Owner, Result, Transfer } from './api';
+import type { Activity, ApprovalRequest, Owner, Result, Transfer } from './api';
 import { bytes, describeError } from './i18n';
 import type { Translate } from './i18n';
 import { CopyButton, Countdown, Notice } from './widgets';
@@ -20,6 +20,8 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
   const [text, setText] = useState('');
   const [minutes, setMinutes] = useState(1);
   const [pass, setPass] = useState('');
+  const [autoApprove, setAutoApprove] = useState(false);
+  const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [oneUse, setOneUse] = useState(false);
   const [maxClaims, setMaxClaims] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -51,6 +53,7 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
       setState(snapshot.transfer.state);
       setStatus(snapshot.transfer);
       setActivity(snapshot.events ?? []);
+      setApprovals(snapshot.approvals ?? []);
     });
     return () => stream.abort();
   }, [owner]);
@@ -83,7 +86,7 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
     try {
       response = await api<Owner>('/api/transfers', json({
         kind, nickname, name: kind === 'file' ? file?.name : 'text.txt', size: body.size,
-        minutes, password: pass, maxClaims: oneUse ? 1 : maxClaims,
+        minutes, password: pass, maxClaims: oneUse ? 1 : maxClaims, autoApprove,
       }, request.signal));
       pending.current = response;
       setOwner(response);
@@ -110,7 +113,7 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
 
   if (result && owner) {
     return <SenderResult t={t} result={result} current={status ?? result.transfer} owner={owner}
-      activity={activity} heading={resultHeading}
+      activity={activity} approvals={approvals} heading={resultHeading}
       update={(next, action) => {
         setStatus(next.transfer);
         setResult({ transfer: next.transfer, code: action === 'revoke' ? undefined : next.code ?? result.code,
@@ -189,6 +192,7 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
           <input value={pass} minLength={8} maxLength={128} type="password" autoComplete="new-password"
             onChange={(event) => setPass(event.target.value)} placeholder={t('По желанию, от 8 символов', 'Optional, at least 8 characters')}/>
         </label>
+        <label className="check wide"><input type="checkbox" checked={autoApprove} onChange={(event) => setAutoApprove(event.target.checked)}/>{t('Автоподтверждение', 'Auto-approve recipients')}</label>
         <label className="check wide"><input type="checkbox" checked={oneUse} onChange={(event) => setOneUse(event.target.checked)}/>{t('Одноразовое получение', 'One-time access')}</label>
       </div>
     </details>
@@ -198,12 +202,12 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
 }
 
 interface ResultProps {
-  t: Translate; result: Result; current: Transfer; owner: Owner; activity: Activity[];
+  t: Translate; result: Result; current: Transfer; owner: Owner; activity: Activity[]; approvals: ApprovalRequest[];
   heading: React.RefObject<HTMLHeadingElement | null>; onExit: () => void;
   update: (next: Result, action: string) => void;
 }
 
-function SenderResult({ t, result, current, owner, activity, heading, onExit, update }: ResultProps) {
+function SenderResult({ t, result, current, owner, activity, approvals, heading, onExit, update }: ResultProps) {
   const [qr, setQr] = useState<{ url: string; image?: string; failed?: boolean }>();
   const [codeHidden, setCodeHidden] = useState(false);
   const [showQR, setShowQR] = useState(false);
@@ -221,12 +225,12 @@ function SenderResult({ t, result, current, owner, activity, heading, onExit, up
     return () => { active = false; };
   }, [showQR, url]);
 
-  async function manage(action: string) {
+  async function manage(action: string, values?: { request?: string; autoApprove?: boolean }) {
     setBusy(true);
     setMessage('');
     try {
       if (action === 'delete') { await api(ownerPath(owner), { method: 'DELETE', headers: auth(owner) }); onExit(); return; }
-      const next = await api<Result>(`${ownerPath(owner)}/manage`, { ...json({ action }), headers: { ...auth(owner), 'Content-Type': 'application/json' } });
+      const next = await api<Result>(`${ownerPath(owner)}/manage`, { ...json({ action, ...values }), headers: { ...auth(owner), 'Content-Type': 'application/json' } });
       if (action === 'link' || action === 'revoke') { setShowQR(false); setQr(undefined); }
       update(next, action);
     } catch (reason) {
@@ -257,6 +261,16 @@ function SenderResult({ t, result, current, owner, activity, heading, onExit, up
       </div>
       {current.codeExpires && <Countdown until={current.codeExpires} t={t}/>}
     </div>
+    {!current.autoApprove && <div className="approval-panel" aria-live="polite">
+      {approvals.length > 0 ? <ul>
+        {approvals.map(({ id, recipient }) => <li key={id}>
+          <span>{recipient || t('Гость', 'Guest')}</span>
+          <button type="button" className="primary" disabled={busy} onClick={() => void manage('approve', { request: id })}>
+            {t('Разрешить передачу', 'Allow transfer')}
+          </button>
+        </li>)}
+      </ul> : <p className="form-note">{t('Оставьте страницу открытой, чтобы разрешить получение.', 'Keep this page open to approve recipients.')}</p>}
+    </div>}
     {url && <p className="share-address"><b>{t('Ссылка', 'Link')}</b> <span>{url}</span></p>}
     <div className="button-group">
       {result.code && <CopyButton t={t} value={`${current.nickname} ${result.code}`} label={t('Никнейм и код', 'Nickname and code')}/>}
@@ -277,6 +291,11 @@ function SenderResult({ t, result, current, owner, activity, heading, onExit, up
     </div>}
     <details className="settings">
       <summary><Settings2 size={17}/>{t('Управление передачей', 'Manage transfer')}<ChevronDown size={16}/></summary>
+      <label className="check">
+        <input type="checkbox" checked={current.autoApprove} disabled={busy}
+          onChange={(event) => void manage('approval-mode', { autoApprove: event.target.checked })}/>
+        {t('Автоподтверждение', 'Auto-approve recipients')}
+      </label>
       <p className="form-note">{t('Получения', 'Claims')}: {current.claims}{current.maxClaims ? ` / ${current.maxClaims}` : ''}</p>
       <div className="button-group">
         <button className="secondary" disabled={busy} onClick={() => void manage('code')}>{t('Обновить код', 'Renew code')}</button>

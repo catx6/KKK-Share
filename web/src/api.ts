@@ -8,12 +8,16 @@ export interface Transfer {
   codeExpires?: string;
   claims: number;
   maxClaims: number;
+  autoApprove: boolean;
   state: 'created' | 'uploading' | 'scanning' | 'ready' | 'paused' | 'failed' | 'deleted';
 }
 export interface Owner { id: string; owner: string }
 export interface Result { transfer: Transfer; code?: string; link?: string }
 export interface Activity { type: string; at: string; recipient?: string; ip?: string }
-export interface Snapshot { transfer: Transfer; events: Activity[] }
+export interface ApprovalRequest { id: string; recipient?: string }
+export interface PendingTransfer { id: string; expires: string; pending: true }
+export type Reception = (Transfer & { pending?: false }) | PendingTransfer;
+export interface Snapshot { transfer: Transfer; events: Activity[]; approvals: ApprovalRequest[] }
 
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init });

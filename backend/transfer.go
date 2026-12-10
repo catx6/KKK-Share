@@ -35,12 +35,13 @@ type details struct {
 	CodeExpires *time.Time `json:"codeExpires,omitempty"`
 	Claims      int        `json:"claims"`
 	MaxClaims   int        `json:"maxClaims"`
+	AutoApprove bool       `json:"autoApprove"`
 }
 
-const detailColumns = "id,nickname,kind,name,size,state,expires_at,code_expires,claims,max_claims"
+const detailColumns = "id,nickname,kind,name,size,state,expires_at,code_expires,claims,max_claims,auto_approve"
 
 func (d *details) fields() []any {
-	return []any{&d.ID, &d.Nickname, &d.Kind, &d.Name, &d.Size, &d.State, &d.Expires, &d.CodeExpires, &d.Claims, &d.MaxClaims}
+	return []any{&d.ID, &d.Nickname, &d.Kind, &d.Name, &d.Size, &d.State, &d.Expires, &d.CodeExpires, &d.Claims, &d.MaxClaims, &d.AutoApprove}
 }
 
 type credentials struct {
@@ -50,13 +51,14 @@ type credentials struct {
 }
 
 type createOptions struct {
-	Nickname  string `json:"nickname"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Size      int64  `json:"size"`
-	Minutes   int    `json:"minutes"`
-	Password  string `json:"password"`
-	MaxClaims int    `json:"maxClaims"`
+	Nickname    string `json:"nickname"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	Size        int64  `json:"size"`
+	Minutes     int    `json:"minutes"`
+	Password    string `json:"password"`
+	MaxClaims   int    `json:"maxClaims"`
+	AutoApprove bool   `json:"autoApprove"`
 }
 
 func passwordHash(password string, salt []byte) []byte {
@@ -147,9 +149,9 @@ func (app *application) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, owner := hex.EncodeToString(randomBytes(16)), token()
-	_, err = tx.Exec(ctx, `INSERT INTO transfers (id,nickname,owner_hash,kind,name,size,state,ttl,expires_at,password_hash,max_claims)
-  VALUES ($1,$2,$3,$4,$5,$6,'created',$7,now()+interval '20 minutes',$8,$9)`,
-		id, opts.Nickname, app.digest("owner", owner), opts.Kind, opts.Name, opts.Size, opts.Minutes, pass, opts.MaxClaims)
+	_, err = tx.Exec(ctx, `INSERT INTO transfers (id,nickname,owner_hash,kind,name,size,state,ttl,expires_at,password_hash,max_claims,auto_approve)
+  VALUES ($1,$2,$3,$4,$5,$6,'created',$7,now()+interval '20 minutes',$8,$9,$10)`,
+		id, opts.Nickname, app.digest("owner", owner), opts.Kind, opts.Name, opts.Size, opts.Minutes, pass, opts.MaxClaims, opts.AutoApprove)
 	if err == nil {
 		err = record(ctx, tx, id, "created")
 	}

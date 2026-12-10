@@ -1,0 +1,10 @@
+services:
+  app:
+    environment:
+      TELEGRAM_BOT_ENABLED: ${TELEGRAM_BOT_ENABLED:-0}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ADMIN_ID: ${TELEGRAM_ADMIN_ID:-}
+    networks: [private, telegram-outbound]
+
+networks:
+  telegram-outbound:
