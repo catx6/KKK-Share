@@ -18,7 +18,7 @@
 | `POST /api/receive/{id}/report` | Жалоба, причина `other`, `malware` или `illegal` |
 | `DELETE /api/receive/{id}` | Закрытие сессии получателя |
 
-Создание принимает `nickname`, `kind` (`file` или `text`), `name`, `size`, необязательные `minutes`, `maxClaims`, `password` и `autoApprove`. Гостевой `minutes` принимает 1, 5 или 15, по умолчанию 1. Отсчёт начинается после подготовки передачи. Для загрузки нужен `application/octet-stream` и `Authorization: Bearer <owner>`. Тот же заголовок нужен для SSE и действий владельца.
+Создание принимает `nickname`, `kind` (`file` или `text`), `name`, `size`, необязательные `minutes`, `maxClaims`, `password` и `autoApprove`. По умолчанию `autoApprove` равно `true`. Гостевой `minutes` принимает 1, 5 или 15, по умолчанию 1. Отсчёт начинается после подготовки передачи. Для загрузки нужен `application/octet-stream` и `Authorization: Bearer <owner>`. Тот же заголовок нужен для SSE и действий владельца.
 
 Действия принимают `{"action":"code"}`. Другие значения — `link` (выпустить новую ссылку и закрыть старые сессии), `revoke`, `pause`, `resume`. Получение принимает `{nickname, code}` или `{link}`, с необязательным `password`. Значение `link` — восемь символов из пути `/<link>`. Ранее выданные 43-символьные ссылки с фрагментом поддерживаются до истечения их срока. Для входа по коду доступен необязательный `recipient`. Проверки короткого пути и API используют общий лимит в 10 промахов за 15 минут на IP.
 

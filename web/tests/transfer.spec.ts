@@ -14,7 +14,7 @@ async function sender(page: Page, nickname: string) {
 async function setupDirect(request: APIRequestContext, base: string, override: object = {}) {
   const text = 'sample from Playwright';
   const create = await request.post('/api/transfers', {
-    headers: { Origin: base }, data: { nickname: unique(), kind: 'text', size: Buffer.byteLength(text), autoApprove: true, ...override },
+    headers: { Origin: base }, data: { nickname: unique(), kind: 'text', size: Buffer.byteLength(text), ...override },
   });
   expect(create.status()).toBe(201);
   const owner = await create.json();
@@ -34,6 +34,10 @@ test('two browsers transfer a scanned file using the six-digit code', async ({ b
   const nickname = unique();
   const contents = 'College transfer — example\n';
   await sender(page, nickname);
+  await page.getByText('Настройки передачи').click();
+  const autoApprove = page.getByRole('checkbox', { name: 'Автоподтверждение' });
+  await expect(autoApprove).toBeChecked();
+  await autoApprove.uncheck();
   await page.locator('input[type=file]').setInputFiles({ name: 'Доклад.txt', mimeType: 'text/plain', buffer: Buffer.from(contents) });
   await page.getByRole('button', { name: 'Поделиться', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Передача готова' })).toBeVisible();

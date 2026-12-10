@@ -76,7 +76,7 @@ func (app *application) create(w http.ResponseWriter, r *http.Request) {
 	if !app.allow(w, r, "create", app.client(r), 16, time.Minute) || !app.allow(w, r, "create-all", "all", 90, time.Minute) {
 		return
 	}
-	var opts createOptions
+	opts := createOptions{AutoApprove: true}
 	if !jsonBody(w, r, &opts) {
 		return
 	}

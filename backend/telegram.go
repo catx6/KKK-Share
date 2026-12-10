@@ -118,12 +118,17 @@ func (bot *telegramBot) call(ctx context.Context, method string, params any, res
 func (bot *telegramBot) poll(ctx context.Context) {
 	defer bot.client.CloseIdleConnections()
 	var offset int64
+	active := false
 	for ctx.Err() == nil {
 		var updates []telegramUpdate
 		status := bot.call(ctx, "getUpdates", map[string]any{
 			"timeout": 20, "offset": offset, "limit": 25, "allowed_updates": []string{"message", "callback_query"},
 		}, &updates)
 		if status == 200 {
+			if !active {
+				slog.Info("telegram admin polling active")
+				active = true
+			}
 			for _, update := range updates {
 				if update.ID < offset || ctx.Err() != nil {
 					continue

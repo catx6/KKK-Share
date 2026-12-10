@@ -40,6 +40,9 @@ var recipientSchema string
 //go:embed migrations/003.sql
 var approvalSchema string
 
+//go:embed migrations/004.sql
+var defaultApprovalSchema string
+
 const maxText = 64 << 10
 
 var (
@@ -116,7 +119,7 @@ func run() error {
 			return err
 		}
 		defer tx.Rollback(startup)
-		if _, err := tx.Exec(startup, schema+recipientSchema+approvalSchema); err != nil {
+		if _, err := tx.Exec(startup, schema+recipientSchema+approvalSchema+defaultApprovalSchema); err != nil {
 			return err
 		}
 		return tx.Commit(startup)

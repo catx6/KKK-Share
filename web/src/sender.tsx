@@ -20,7 +20,7 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
   const [text, setText] = useState('');
   const [minutes, setMinutes] = useState(1);
   const [pass, setPass] = useState('');
-  const [autoApprove, setAutoApprove] = useState(false);
+  const [autoApprove, setAutoApprove] = useState(true);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [oneUse, setOneUse] = useState(false);
   const [maxClaims, setMaxClaims] = useState(0);
