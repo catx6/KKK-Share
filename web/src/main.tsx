@@ -2,16 +2,17 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUpFromLine,
-  CircleHelp, Globe2, Moon, Sun, X,
+  CircleHelp, Globe2, Moon, Snowflake, Sun, X,
 } from 'lucide-react';
 import '@fontsource-variable/onest';
 import './style.css';
+import { Snow } from './snow';
 import type { Locale, Translate } from './i18n';
 
 const Sender = lazy(() => import('./sender'));
 const Receiver = lazy(() => import('./receiver'));
 type Info = 'help' | 'privacy' | 'rules';
-type Mode = 'home' | 'share' | 'receive';
+type Mode = 'home' | 'share' | 'receive' | 'about';
 
 function initialLink() { return new URLSearchParams(location.hash.slice(1)).get('r') ?? ''; }
 
@@ -21,8 +22,12 @@ function App() {
     try { return localStorage.getItem('share-theme') !== 'light'; }
     catch { return true; }
   });
+  const [snow, setSnow] = useState(() => {
+    try { return localStorage.getItem('share-snow') !== 'off'; }
+    catch { return true; }
+  });
   const [link, setLink] = useState(initialLink);
-  const [mode, setMode] = useState<Mode>(() => initialLink() ? 'receive' : 'home');
+  const [mode, setMode] = useState<Mode>(() => initialLink() ? 'receive' : location.pathname === '/about' ? 'about' : 'home');
   const [info, setInfo] = useState<Info>();
   const [maxFile, setMaxFile] = useState(104857600);
   const help = useRef<HTMLDialogElement>(null);
@@ -35,6 +40,9 @@ function App() {
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('share-theme', theme); } catch { /* Storage is optional. */ }
   }, [dark]);
+  useEffect(() => {
+    try { localStorage.setItem('share-snow', snow ? 'on' : 'off'); } catch { /* Storage is optional. */ }
+  }, [snow]);
   useEffect(() => {
     fetch('/api/config').then((r) => r.json()).then(({ maxFile }) => { if (typeof maxFile === 'number') setMaxFile(maxFile); }).catch(() => {});
   }, []);
@@ -56,7 +64,7 @@ function App() {
   function go(next: Mode) {
     moved.current = true;
     if (next === 'home') {
-      if (location.hash) history.replaceState(null, '', location.pathname);
+      if (location.pathname === '/about' || location.hash) history.replaceState(null, '', '/');
       setLink('');
     }
     setMode(next);
@@ -73,12 +81,14 @@ function App() {
         <div className="header-tools">
           <button className="help-button" aria-label={t('Как это работает', 'How it works')} onClick={() => setInfo('help')}><CircleHelp size={17}/><span>{t('Как это работает', 'How it works')}</span></button>
           <span className="header-rule" />
+          <button type="button" className="icon-button snow-toggle" onClick={() => setSnow(!snow)} aria-label={t('Снег', 'Snow')} aria-pressed={snow} title={t('Снег', 'Snow')}><Snowflake size={18}/></button>
           <button className="language" onClick={() => setLocale(locale === 'ru' ? 'en' : 'ru')} aria-label={t('Switch to English', 'Переключить на русский')}><Globe2 size={17}/>{locale.toUpperCase()}</button>
           <button className="icon-button" onClick={() => setDark(!dark)} aria-label={dark ? t('Светлая тема', 'Light theme') : t('Тёмная тема', 'Dark theme')}>{dark ? <Sun size={18}/> : <Moon size={18}/>}</button>
         </div>
       </div>
     </header>
     <main id="main" className={mode === 'home' ? 'landing' : 'workspace'}>
+      {snow && <Snow dark={dark}/>}
       {mode === 'home' ? <>
         <div className="hero">
           <div className="ribbon" aria-hidden="true"/>
@@ -93,10 +103,16 @@ function App() {
         </div>
         <dl className="transfer-facts">
           <div><dt>{t('Размер файла', 'File size')}</dt><dd>{t(`До ${maxFile / 1048576} МиБ`, `Up to ${maxFile / 1048576} MiB`)}</dd></div>
-          <div><dt>{t('Срок хранения', 'Retention')}</dt><dd>{t('15 мин — 24 ч', '15 min – 24 h')}</dd></div>
-          <div><dt>{t('Проверка файлов', 'File scanning')}</dt><dd>ClamAV</dd></div>
+          <div><dt>{t('Срок хранения', 'Retention')}</dt><dd>{t('1–15 мин', '1–15 min')}</dd></div>
+          <div><dt>{t('Получение', 'Receive with')}</dt><dd>{t('Код, ссылка, QR', 'Code, link, QR')}</dd></div>
         </dl>
-      </> : <div className="workspace-content">
+      </> : mode === 'about' ? <div className="workspace-content about-content">
+        <a className="back" href="/"><ArrowLeft size={17}/>{t('На главную', 'Back to home')}</a>
+        <h1 className="workspace-heading">{t('О проекте', 'About KKK Share')}</h1>
+        <p>{t('KKK Share помогает передавать файлы и текст между устройствами. Отправьте работу с телефона на компьютер или поделитесь материалом с одногруппниками.', 'KKK Share moves files and text between devices. Send an assignment from your phone to a computer or share material with classmates.')}</p>
+        <p>{t('Для передачи достаточно никнейма. Получатель открывает ссылку, сканирует QR или вводит никнейм и код. При необходимости отправитель может добавить пароль или отозвать доступ.', 'You only need a nickname to send. The recipient opens a link, scans a QR code, or enters a nickname and code. Senders can add a password or revoke access.')}</p>
+        <button className="inline-button" onClick={() => setInfo('privacy')}>{t('Как хранятся данные', 'How data is stored')}<ArrowRight size={17}/></button>
+      </div> : <div className="workspace-content" key={mode}>
         <button className="back" onClick={() => go('home')}><ArrowLeft size={17}/>{t('На главную', 'Back to home')}</button>
         <h1 ref={mainHeading} tabIndex={-1} className="workspace-heading">{mode === 'share' ? t('Поделиться', 'Share') : t('Принять', 'Receive')}</h1>
         <Suspense fallback={<div className="panel" role="status">{t('Открываем форму…', 'Opening form…')}</div>}>
@@ -108,6 +124,7 @@ function App() {
     <footer className="site-footer"><div className="footer-inner">
       <span className="footer-brand">KKK <b>Share</b></span>
       <nav aria-label={t('Информация о сервисе', 'Service information')}>
+        <a href="/about">{t('О проекте', 'About')}</a>
         <button onClick={() => setInfo('privacy')}>{t('Конфиденциальность', 'Privacy')}</button>
         <button onClick={() => setInfo('rules')}>{t('Правила сервиса', 'Terms of use')}</button>
       </nav>
@@ -125,7 +142,7 @@ function App() {
       </>}
       {info === 'privacy' && <>
         <h2 id="info-heading">{t('Конфиденциальность', 'Privacy')}</h2>
-        <p>{t('Файлы и текст временно хранятся на сервере. Вы задаёте срок от 15 минут до 24 часов. По истечении срока доступ закрывается, а фоновая задача удаляет содержимое и метаданные.', 'Files and text are stored on the server for 15 minutes to 24 hours, as chosen by the sender. Expiry ends access, then a background task deletes the content and metadata.')}</p>
+        <p>{t('Файлы и текст временно хранятся на сервере. Вы задаёте срок от одной до 15 минут. По истечении срока доступ закрывается, а фоновая задача удаляет содержимое и метаданные.', 'Files and text are stored on the server for one to 15 minutes, as chosen by the sender. Expiry ends access, then a background task deletes the content and metadata.')}</p>
         <p>{t('Сервис хранит краткосрочные cookies получения и использует IP для ограничения запросов. Передача по ссылке или коду открывается тому, кому вы их передали.', 'The service uses short-lived receiving cookies and IP addresses for rate limiting. Anyone you give the link or nickname and code can attempt to open it.')}</p>
       </>}
       {info === 'rules' && <>

@@ -131,8 +131,6 @@ func (app *application) manage(w http.ResponseWriter, r *http.Request) {
 		_, err = tx.Exec(ctx, `UPDATE transfers SET state='paused',generation=generation+1 WHERE id=$1`, id)
 	case "resume":
 		_, err = tx.Exec(ctx, `UPDATE transfers SET state='ready' WHERE id=$1`, id)
-	case "extend":
-		_, err = tx.Exec(ctx, `UPDATE transfers SET expires_at=least(created_at+interval '24 hours',greatest(expires_at, now())+interval '1 hour') WHERE id=$1`, id)
 	default:
 		fail(w, 400, "invalid")
 		return

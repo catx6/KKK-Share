@@ -37,9 +37,12 @@ test('two browsers transfer a scanned file using the six-digit code', async ({ b
   await page.locator('input[type=file]').setInputFiles({ name: 'Доклад.txt', mimeType: 'text/plain', buffer: Buffer.from(contents) });
   await page.getByRole('button', { name: 'Поделиться', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Передача готова' })).toBeVisible();
-  await expect(page.getByText('Угроз не обнаружено')).toBeVisible();
   const code = (await page.locator('.digits').textContent())!.replace(' ', '');
   expect(code).toMatch(/^\d{6}$/);
+  await page.getByRole('button', { name: 'Скрыть код' }).click();
+  await expect(page.locator('.digits')).toHaveText('••• •••');
+  await page.getByRole('button', { name: 'Показать код' }).click();
+  await expect(page.locator('.digits')).toHaveText(code.slice(0, 3) + ' ' + code.slice(3));
 
   const other = await browser.newContext();
   try {
@@ -150,4 +153,40 @@ test('mobile layout, keyboard focus, language and theme', async ({ page }) => {
   await page.getByRole('button', { name: 'Light theme' }).click();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('snow is optional, respects reduced motion, and the About page opens directly', async ({ browser, page }) => {
+  await page.goto('/');
+  const snow = page.getByRole('button', { name: 'Снег' });
+  await expect(snow).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.snow-layer')).toBeVisible();
+  await snow.click();
+  await page.reload();
+  await expect(snow).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.snow-layer')).toHaveCount(0);
+  await page.getByRole('link', { name: 'О проекте' }).click();
+  await expect(page).toHaveURL(/\/about$/);
+  await expect(page.getByRole('heading', { name: 'О проекте' })).toBeVisible();
+
+  const reduced = await browser.newContext({ reducedMotion: 'reduce' });
+  try {
+    const still = await reduced.newPage();
+    await still.goto(new URL('/', page.url()).href);
+    await expect(still.locator('.snow-layer')).toBeHidden();
+  } finally { await reduced.close(); }
+});
+
+test('server sets guest expiry when ready and rejects longer durations', async ({ request, baseURL }) => {
+  const base = baseURL!;
+  const invalid = await request.post('/api/transfers', {
+    headers: { Origin: base }, data: { nickname: unique(), kind: 'text', size: 12, minutes: 60 },
+  });
+  expect(invalid.status()).toBe(400);
+  const started = Date.now();
+  const { owner, result } = await setupDirect(request, base);
+  try {
+    const expiry = Date.parse(result.transfer.expires);
+    expect(expiry).toBeGreaterThanOrEqual(started + 58_000);
+    expect(expiry).toBeLessThanOrEqual(Date.now() + 62_000);
+  } finally { await discard(request, base, owner); }
 });

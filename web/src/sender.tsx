@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
-  ArrowRight, ArrowUpFromLine, Check, ChevronDown, Clipboard, FileText, Link2,
-  QrCode, Settings2, ShieldCheck, Trash2, Upload, X,
+  ArrowRight, ArrowUpFromLine, Check, ChevronDown, Clipboard, Eye, EyeOff, FileText, Link2,
+  QrCode, Settings2, Trash2, Upload, X,
 } from 'lucide-react';
 import { api, auth, json, ownerPath, readEvents, upload } from './api';
 import type { Activity, Owner, Result, Transfer } from './api';
@@ -18,7 +18,7 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
   const [nickname, setNickname] = useState('');
   const [file, setFile] = useState<File>();
   const [text, setText] = useState('');
-  const [minutes, setMinutes] = useState(60);
+  const [minutes, setMinutes] = useState(1);
   const [pass, setPass] = useState('');
   const [oneUse, setOneUse] = useState(false);
   const [maxClaims, setMaxClaims] = useState(0);
@@ -120,15 +120,15 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
 
   if (busy) {
     const done = progress.loaded >= progress.total;
-    const label = state === 'scanning' ? t('Проверяем файл', 'Scanning the file') :
-      done ? t('Завершаем загрузку', 'Finishing the upload') : t('Передаём данные', 'Uploading your transfer');
+    const label = state === 'scanning' ? t('Подготавливаем файл', 'Preparing the file') :
+      done ? t('Подготавливаем передачу', 'Preparing your transfer') : t('Передаём данные', 'Uploading your transfer');
     return <section className="panel progress-panel" aria-live="polite">
       <span className="panel-icon"><Upload size={23}/></span>
       <h2>{label}</h2>
       <p>{kind === 'file' ? file?.name : t('Текст', 'Text')}</p>
-      <progress aria-label={t('Загрузка', 'Upload progress')} value={progress.loaded} max={progress.total}/>
-      <div className="progress-caption"><span>{bytes(progress.loaded, t)} / {bytes(progress.total, t)}</span>
-        <strong>{Math.floor(progress.loaded / progress.total * 100)}%</strong></div>
+      <progress aria-label={done ? label : t('Загрузка', 'Upload progress')} value={done ? undefined : progress.loaded} max={progress.total}/>
+      {!done && <div className="progress-caption"><span>{bytes(progress.loaded, t)} / {bytes(progress.total, t)}</span>
+        <strong>{Math.floor(progress.loaded / progress.total * 100)}%</strong></div>}
       {progress.rate > 0 && !done && <p className="form-note">{bytes(progress.rate, t)}/{t('с', 's')} · ~{Math.ceil((progress.total - progress.loaded) / progress.rate)} {t('с', 's')}</p>}
       <button className="secondary" onClick={() => controller.current?.abort()}><X size={17}/>{t('Отменить', 'Cancel')}</button>
     </section>;
@@ -176,8 +176,9 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
       <div className="settings-grid">
         <label className="field">{t('Срок хранения', 'Retention')}
           <select value={minutes} onChange={(event) => setMinutes(Number(event.target.value))}>
-            <option value="15">{t('15 минут', '15 minutes')}</option><option value="60">{t('1 час', '1 hour')}</option>
-            <option value="360">{t('6 часов', '6 hours')}</option><option value="1440">{t('24 часа', '24 hours')}</option>
+            <option value="1">{t('1 минута', '1 minute')}</option>
+            <option value="5">{t('5 минут', '5 minutes')}</option>
+            <option value="15">{t('15 минут', '15 minutes')}</option>
           </select>
         </label>
         <label className="field">{t('Лимит получений', 'Access limit')}
@@ -199,7 +200,7 @@ export default function Sender({ t, maxFile, onExit }: SenderProps) {
 const activityLabels: Record<string, [string, string]> = {
   created: ['Передача создана', 'Transfer created'],
   uploading: ['Загрузка началась', 'Upload started'],
-  scanning: ['Началась проверка файла', 'File scan started'],
+  scanning: ['Началась обработка файла', 'File processing started'],
   ready: ['Передача готова', 'Transfer ready'],
   access: ['Выдан доступ получателю', 'Recipient access granted'],
   text: ['Текст открыт', 'Text opened'],
@@ -221,7 +222,8 @@ interface ResultProps {
 }
 
 function SenderResult({ t, result, current, owner, activity, heading, onExit, update }: ResultProps) {
-  const [qr, setQr] = useState('');
+  const [qr, setQr] = useState<{ url: string; image?: string; failed?: boolean }>();
+  const [codeHidden, setCodeHidden] = useState(false);
   const [showQR, setShowQR] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -231,10 +233,9 @@ function SenderResult({ t, result, current, owner, activity, heading, onExit, up
   useEffect(() => {
     if (!showQR || !url) return;
     let active = true;
-    setQr('');
-    void import('qrcode').then(({ toDataURL }) => toDataURL(url, { width: 272, margin: 3, errorCorrectionLevel: 'M' }))
-      .then((encoded) => { if (active) setQr(encoded); })
-      .catch(() => { if (active) setMessage('network'); });
+    void import('qrcode').then(({ toDataURL }) => toDataURL(url, { scale: 8, margin: 4, errorCorrectionLevel: 'M' }))
+      .then((image) => { if (active) setQr({ url, image }); })
+      .catch(() => { if (active) setQr({ url, failed: true }); });
     return () => { active = false; };
   }, [showQR, url]);
 
@@ -244,7 +245,7 @@ function SenderResult({ t, result, current, owner, activity, heading, onExit, up
     try {
       if (action === 'delete') { await api(ownerPath(owner), { method: 'DELETE', headers: auth(owner) }); onExit(); return; }
       const next = await api<Result>(`${ownerPath(owner)}/manage`, { ...json({ action }), headers: { ...auth(owner), 'Content-Type': 'application/json' } });
-      if (action === 'link' || action === 'revoke') { setShowQR(false); setQr(''); }
+      if (action === 'link' || action === 'revoke') { setShowQR(false); setQr(undefined); }
       update(next, action);
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : 'network');
@@ -253,28 +254,43 @@ function SenderResult({ t, result, current, owner, activity, heading, onExit, up
     }
   }
 
+  const visibleQR = showQR && qr?.url === url ? qr : undefined;
+
   return <section className="panel result-panel">
     <div className="result-top"><span className="panel-icon"><Check size={23}/></span>
       <div><h2 ref={heading} tabIndex={-1}>{current.state === 'paused' ? t('Передача на паузе', 'Transfer paused') : t('Передача готова', 'Ready to share')}</h2>
         <p>{current.kind === 'file' ? current.name : t('Текст', 'Text')} · {bytes(current.size, t)}</p>
       </div><Countdown until={current.expires} t={t}/>
     </div>
-    {current.kind === 'file' && <p className="scan-note"><ShieldCheck size={17}/>{t('Угроз не обнаружено', 'No threats detected')}</p>}
     <div className="code-card">
       <div><span>{t('Никнейм', 'Nickname')}</span><strong>{current.nickname}</strong></div>
-      <div><span>{t('Код получения', 'Access code')}</span><strong className="digits">{result.code ? result.code.replace(/^(...)/, '$1 ') : '—'}</strong></div>
+      <div className="code-value">
+        <span>{t('Код получения', 'Access code')}</span>
+        <div className="code-line">
+          <strong className="digits"><span key={String(codeHidden)}>{result.code ? codeHidden ? '••• •••' : result.code.replace(/^(...)/, '$1 ') : '—'}</span></strong>
+          {result.code && <button type="button" className="icon-button code-eye"
+            aria-label={codeHidden ? t('Показать код', 'Show code') : t('Скрыть код', 'Hide code')}
+            onClick={() => setCodeHidden(!codeHidden)}>{codeHidden ? <EyeOff size={17}/> : <Eye size={17}/>}</button>}
+        </div>
+      </div>
       {current.codeExpires && <Countdown until={current.codeExpires} t={t}/>}
     </div>
     <div className="button-group">
       {result.code && <CopyButton t={t} value={`${current.nickname} ${result.code}`} label={t('Никнейм и код', 'Nickname and code')}/>}
       {url && <>
         <CopyButton t={t} value={url} label={t('Скопировать ссылку', 'Copy link')}/>
-        <button className="secondary" aria-expanded={showQR} onClick={() => setShowQR(!showQR)}><QrCode size={18}/>{t('QR-код', 'QR code')}</button>
+        <button className="secondary" aria-expanded={showQR} onClick={() => { if (!showQR && qr?.failed) setQr(undefined); setShowQR(!showQR); }}><QrCode size={18}/>{t('QR-код', 'QR code')}</button>
       </>}
     </div>
-    {showQR && qr && <div className="qr-card">
-      <img width="220" height="220" alt={t('QR-код прямой ссылки', 'QR code for direct access')} src={qr}/>
-      <a className="secondary" href={qr} download="kkk-share-qr.png">{t('Сохранить PNG', 'Save PNG')}</a>
+    {showQR && url && <div className="qr-card">
+      {visibleQR?.image ? <>
+        <img width="220" height="220" alt={t('QR-код прямой ссылки', 'QR code for direct access')} src={visibleQR.image}/>
+        <a className="secondary" href={visibleQR.image} download="kkk-share-qr.png">{t('Сохранить PNG', 'Save PNG')}</a>
+      </> : visibleQR?.failed ? <Notice message={t('Не удалось создать QR-код. Закройте его и откройте снова.', 'Could not create the QR code. Close it and open it again.')}/> :
+        <div className="qr-loading" role="status">
+          <div className="qr-placeholder" aria-hidden="true">{Array.from({ length: 49 }, (_, cell) => <span key={cell}/>)}</div>
+          <span>{t('Создаём QR-код…', 'Generating QR code…')}</span>
+        </div>}
     </div>}
     <details className="settings">
       <summary><Settings2 size={17}/>{t('Управление передачей', 'Manage transfer')}<ChevronDown size={16}/></summary>
@@ -282,7 +298,6 @@ function SenderResult({ t, result, current, owner, activity, heading, onExit, up
       <div className="button-group">
         <button className="secondary" disabled={busy} onClick={() => void manage('code')}>{t('Обновить код', 'Renew code')}</button>
         <button className="secondary" disabled={busy} onClick={() => void manage('link')}><Link2 size={17}/>{t('Новая ссылка', 'New link')}</button>
-        <button className="secondary" disabled={busy} onClick={() => void manage('extend')}>{t('Продлить на час', 'Extend by an hour')}</button>
         <button className="secondary" disabled={busy} onClick={() => void manage(current.state === 'paused' ? 'resume' : 'pause')}>
           {current.state === 'paused' ? t('Возобновить', 'Resume') : t('Приостановить', 'Pause')}
         </button>

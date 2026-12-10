@@ -126,7 +126,6 @@ export default function Receiver({ t, initialLink, onExit }: ReceiverProps) {
       <Countdown until={transfer.expires} t={t}/>
     </div>
     {transfer.kind === 'file' && <>
-      <p className="scan-note"><ShieldCheck size={17}/>{t('Угроз не обнаружено', 'No threats detected')}</p>
       <a className="primary full" href={`/api/download/${transfer.id}`} download>{t('Скачать файл', 'Download file')}<ArrowDownToLine size={19}/></a>
     </>}
     {transfer.kind === 'text' && (text === undefined ?

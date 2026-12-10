@@ -247,9 +247,11 @@ func (app *application) routes() http.Handler {
 	assets := http.FileServer(http.Dir(env("WEB_DIR", "./web/dist")))
 	mux.Handle("GET /assets/", assets)
 	mux.Handle("GET /favicon.svg", assets)
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+	serveIndex := func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filepath.Join(env("WEB_DIR", "./web/dist"), "index.html"))
-	})
+	}
+	mux.HandleFunc("GET /{$}", serveIndex)
+	mux.HandleFunc("GET /about", serveIndex)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID := hex.EncodeToString(randomBytes(8))
 		w.Header().Set("X-Request-ID", requestID)

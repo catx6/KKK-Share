@@ -84,10 +84,10 @@ func (app *application) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if opts.Minutes == 0 {
-		opts.Minutes = 60
+		opts.Minutes = 1
 	}
 	switch opts.Minutes {
-	case 15, 60, 360, 1440:
+	case 1, 5, 15:
 	default:
 		fail(w, 400, "invalid")
 		return
@@ -337,7 +337,8 @@ func (app *application) enterScan(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, `UPDATE transfers SET state='scanning' WHERE id=$1 AND state='uploading' AND expires_at>now()`, id)
+	tag, err := tx.Exec(ctx, `UPDATE transfers SET state='scanning',expires_at=now()+interval '65 seconds'
+ WHERE id=$1 AND state='uploading' AND expires_at>now()`, id)
 	if err != nil {
 		return err
 	}

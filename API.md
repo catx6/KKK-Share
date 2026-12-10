@@ -17,8 +17,8 @@
 | `POST /api/receive/{id}/report` | Жалоба, причина `other`, `malware` или `illegal` |
 | `DELETE /api/receive/{id}` | Закрытие сессии получателя |
 
-Создание принимает `nickname`, `kind` (`file` или `text`), `name`, `size`, необязательные `minutes`, `maxClaims` и `password`. Для загрузки нужен `application/octet-stream` и `Authorization: Bearer <owner>`. Тот же заголовок нужен для SSE и действий владельца.
+Создание принимает `nickname`, `kind` (`file` или `text`), `name`, `size`, необязательные `minutes`, `maxClaims` и `password`. Гостевой `minutes` принимает 1, 5 или 15, по умолчанию 1. Отсчёт начинается после подготовки передачи. Для загрузки нужен `application/octet-stream` и `Authorization: Bearer <owner>`. Тот же заголовок нужен для SSE и действий владельца.
 
-Действия принимают `{"action":"code"}`. Другие значения — `link` (выпустить новую ссылку и закрыть старые сессии), `revoke`, `pause`, `resume`, `extend`. Получение принимает `{nickname, code}` или `{link}`, с необязательным `password`. Значение `link` — токен из фрагмента, который обрабатывает интерфейс.
+Действия принимают `{"action":"code"}`. Другие значения — `link` (выпустить новую ссылку и закрыть старые сессии), `revoke`, `pause`, `resume`. Получение принимает `{nickname, code}` или `{link}`, с необязательным `password`. Значение `link` — токен из фрагмента, который обрабатывает интерфейс.
 
 Коды ошибок включают `not_found`, `password_required`, `password_wrong`, `used`, `size`, `format`, `blocked`, `scanner`, `rate`, `busy` и `services`.
