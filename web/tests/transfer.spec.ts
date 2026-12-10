@@ -142,11 +142,11 @@ test('invalid code gives a useful error and no cross-origin creation', async ({ 
 });
 
 test('mobile layout, keyboard focus, language and theme', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/');
   await expect(page.getByRole('button', { name: /^Поделиться/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Принять/ })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await page.getByRole('button', { name: 'Switch to English' }).click();
   await expect(page.getByRole('heading', { name: /Files and text/ })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
