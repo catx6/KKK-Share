@@ -133,9 +133,9 @@ func (app *application) receive(w http.ResponseWriter, r *http.Request) {
 	if !d.AutoApprove {
 		approvalID = hex.EncodeToString(randomBytes(16))
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO sessions(token_hash,transfer_id,generation,expires_at,recipient,approved,approval_id)
-  VALUES($1,$2,$3,least($4,now()+interval '10 minutes'),$5,$6,nullif($7,''))`,
-		app.digest("session", raw), id, generation, d.Expires, req.Recipient, d.AutoApprove, approvalID)
+	_, err = tx.Exec(ctx, `INSERT INTO sessions(token_hash,transfer_id,generation,expires_at,recipient,approved,approval_id,network_prefix)
+  VALUES($1,$2,$3,least($4,now()+interval '10 minutes'),$5,$6,nullif($7,''),$8)`,
+		app.digest("session", raw), id, generation, d.Expires, req.Recipient, d.AutoApprove, approvalID, maskedIP(client))
 	if err == nil {
 		err = record(ctx, tx, id, "access")
 	}

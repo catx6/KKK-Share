@@ -276,6 +276,18 @@ func (app *application) cleanup(ctx context.Context) {
 	if _, err := app.db.Exec(ctx, `DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM sessions WHERE expires_at<=now() LIMIT 300)`); err != nil {
 		slog.Warn("session cleanup failed", "type", errorType(err))
 	}
+	for _, query := range []string{
+		`DELETE FROM telegram_challenges WHERE browser_hash IN (SELECT browser_hash FROM telegram_challenges WHERE expires_at<=now() LIMIT 300)`,
+		`DELETE FROM account_sessions WHERE token_hash IN (SELECT token_hash FROM account_sessions WHERE expires_at<=now() LIMIT 300)`,
+	} {
+		if _, err := app.db.Exec(ctx, query); err != nil {
+			slog.Warn("account cleanup failed", "type", errorType(err))
+		}
+	}
+	if _, err := app.db.Exec(ctx, `DELETE FROM site_visitors WHERE (day,visitor_hash) IN
+ (SELECT day,visitor_hash FROM site_visitors WHERE day<$1::text::date-364 LIMIT 3000)`, analyticsDay()); err != nil {
+		slog.Warn("analytics cleanup failed", "type", errorType(err))
+	}
 	directory, err := os.Open(app.storage)
 	if err != nil {
 		return

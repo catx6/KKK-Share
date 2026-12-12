@@ -3,6 +3,8 @@ export type Translate = (ru: string, en: string) => string;
 
 const errors: Record<string, [string, string]> = {
   nickname: ['Используйте 3–32 латинских символа, цифры, дефис или подчёркивание.', 'Use 3–32 Latin letters, digits, hyphens or underscores.'],
+  telegram_username: ['Укажите имя пользователя, которое видно в профиле Telegram.', 'Enter the username shown in your Telegram profile.'],
+  verification_expired: ['Срок QR-кода или число попыток исчерпаны. Создайте новый код.', 'The QR code expired or ran out of attempts. Create a new code.'],
   invalid: ['Проверьте введённые данные и попробуйте ещё раз.', 'Check your input and try again.'],
   size: ['Файл пустой, превышает лимит или загрузился не полностью.', 'The file is empty, exceeds the limit, or the upload was incomplete.'],
   format: ['Формат файла не поддерживается, повреждён или не совпадает с расширением.', 'This file format is unsupported, damaged, or does not match the extension.'],

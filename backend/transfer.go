@@ -425,6 +425,10 @@ func (app *application) publish(ctx context.Context, id, owner, body, checksum, 
 		err = record(ctx, tx, id, "ready")
 	}
 	if err == nil {
+		_, err = tx.Exec(ctx, `INSERT INTO daily_transfers(day,ready_count) VALUES ($1::text::date,1)
+ ON CONFLICT(day) DO UPDATE SET ready_count=daily_transfers.ready_count+1`, analyticsDay())
+	}
+	if err == nil {
 		err = tx.Commit(ctx)
 	}
 	return result, err

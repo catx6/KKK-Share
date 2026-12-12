@@ -43,6 +43,9 @@ var approvalSchema string
 //go:embed migrations/004.sql
 var defaultApprovalSchema string
 
+//go:embed migrations/005.sql
+var accountSchema string
+
 const maxText = 64 << 10
 
 var (
@@ -67,6 +70,7 @@ type application struct {
 	maxFile, quota, reserve                       int64
 	uploads, downloads, streams, passwords, scans chan struct{}
 	httpErrors, throttled, servedFiles            atomic.Uint64
+	verificationUsername                          string
 }
 
 func env(key, fallback string) string {
@@ -119,7 +123,7 @@ func run() error {
 			return err
 		}
 		defer tx.Rollback(startup)
-		if _, err := tx.Exec(startup, schema+recipientSchema+approvalSchema+defaultApprovalSchema); err != nil {
+		if _, err := tx.Exec(startup, schema+recipientSchema+approvalSchema+defaultApprovalSchema+accountSchema); err != nil {
 			return err
 		}
 		return tx.Commit(startup)
@@ -182,12 +186,20 @@ func run() error {
 	bot, err := configureTelegram(app)
 	if err != nil {
 		slog.Warn("telegram admin disabled", "reason", err.Error())
-	} else if bot != nil {
+	}
+	verification, err := configureVerification(app, bot)
+	if err != nil {
+		slog.Warn("telegram verification disabled", "reason", err.Error())
+	}
+	for _, worker := range []*telegramBot{bot, verification} {
+		if worker == nil {
+			continue
+		}
 		botCtx, cancel := context.WithCancel(ctx)
 		stopped := make(chan struct{})
 		go func() {
 			defer close(stopped)
-			bot.poll(botCtx)
+			worker.poll(botCtx)
 		}()
 		defer func() { cancel(); <-stopped }()
 	}
@@ -259,6 +271,11 @@ func (app *application) routes() http.Handler {
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, _ *http.Request) {
 		send(w, 200, map[string]int64{"maxFile": app.maxFile, "maxText": maxText})
 	})
+	mux.HandleFunc("GET /api/account", app.account)
+	mux.HandleFunc("DELETE /api/account/session", app.accountLogout)
+	mux.HandleFunc("POST /api/account/challenge", app.accountChallenge)
+	mux.HandleFunc("GET /api/account/challenge", app.accountChallengeStatus)
+	mux.HandleFunc("POST /api/account/complete", app.accountComplete)
 	mux.HandleFunc("POST /api/transfers", app.create)
 	mux.HandleFunc("PUT /api/transfers/{id}/content", app.upload)
 	mux.HandleFunc("GET /api/transfers/{id}/events", app.events)
@@ -276,6 +293,7 @@ func (app *application) routes() http.Handler {
 	mux.Handle("GET /favicon.svg", assets)
 	mux.HandleFunc("GET /{$}", serveIndex)
 	mux.HandleFunc("GET /about", serveIndex)
+	mux.HandleFunc("GET /account", serveIndex)
 	mux.HandleFunc("GET /{alias}", app.openShortLink)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID := hex.EncodeToString(randomBytes(8))
@@ -307,6 +325,7 @@ func (app *application) routes() http.Handler {
 		start := time.Now()
 		logged := &responseLog{ResponseWriter: w, status: 200}
 		mux.ServeHTTP(logged, r)
+		app.recordVisit(logged, r)
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			if logged.status >= 400 {
 				app.httpErrors.Add(1)

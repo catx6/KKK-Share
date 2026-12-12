@@ -362,3 +362,13 @@ progress { accent-color: var(--accent); width: 100%; height: 16px; }
 .approval-panel ul { margin: 0; padding: 0; list-style: none; }
 .approval-panel li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-block: 4px; overflow-wrap: anywhere; }
 .approval-panel li + li { border-top: 1px solid var(--line); }
+
+.account-link { white-space: nowrap; }
+.account-panel h2, .account-panel p { margin: 0; }
+.account-panel p { color: var(--muted); line-height: 1.55; }
+.account-panel > svg { color: var(--accent); }
+.account-title { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.account-title h2, .account-panel > h2 { font-size: 19px; }
+@media (max-width: 700px) {
+  .account-link span { display: none; }
+}
