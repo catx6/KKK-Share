@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUpFromLine,
-  CircleHelp, Globe2, Moon, Sun, UserRound, X,
+  ArrowUpRight, Gift, CircleHelp, Globe2, Moon, Sun, UserRound, X,
 } from 'lucide-react';
 import '@fontsource-variable/onest';
 import './style.css';
@@ -30,6 +30,7 @@ function App() {
   const [link, setLink] = useState(initialLink);
   const [mode, setMode] = useState<Mode>(() => initialLink() ? 'receive' : location.pathname === '/about' ? 'about' : location.pathname === '/account' ? 'account' : 'home');
   const [info, setInfo] = useState<Info>();
+  const [vpnUrl, setVpnUrl] = useState<string>();
   const [maxFile, setMaxFile] = useState(104857600);
   const help = useRef<HTMLDialogElement>(null);
   const mainHeading = useRef<HTMLHeadingElement>(null);
@@ -42,8 +43,15 @@ function App() {
     try { localStorage.setItem('share-theme', theme); } catch { /* Storage is optional. */ }
   }, [dark]);
   useEffect(() => {
-    fetch('/api/config').then((r) => r.json()).then(({ maxFile }) => { if (typeof maxFile === 'number') setMaxFile(maxFile); }).catch(() => {});
-  }, []);
+    if (mode !== 'home') setVpnUrl(undefined);
+    if (mode !== 'home' && mode !== 'share') return;
+    const controller = new AbortController();
+    fetch('/api/config', { signal: controller.signal }).then((r) => r.json()).then(({ maxFile, vpnUrl }) => {
+      if (typeof maxFile === 'number') setMaxFile(maxFile);
+      setVpnUrl(mode === 'home' && typeof vpnUrl === 'string' && vpnUrl.startsWith('https://t.me/') ? vpnUrl : undefined);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [mode]);
   useEffect(() => {
     if (moved.current) mainHeading.current?.focus();
   }, [mode]);
@@ -93,6 +101,9 @@ function App() {
           <div className="hero-copy">
             <h1 ref={mainHeading} tabIndex={-1}>{t('Файлы и текст.', 'Files and text.')}<br/><em>{t('С экрана на экран.', 'Screen to screen.')}</em></h1>
             <p>{t('Передавайте по ссылке, коду или QR.', 'Send with a link, a code, or a QR code.')}<br/>{t('Работает без регистрации.', 'No sign-up needed.')}</p>
+            {vpnUrl && <a className="vpn-offer" href={vpnUrl} target="_blank" rel="noopener noreferrer sponsored">
+              <Gift size={16} aria-hidden="true"/>{t('5 дней бесплатного VPN', '5 days of free VPN')}<ArrowUpRight size={15} aria-hidden="true"/>
+            </a>}
             <div className="actions">
               <button className="hero-button action-send" onClick={() => go('share')}>{t('Поделиться', 'Share')}<ArrowUpFromLine size={17} aria-hidden="true"/></button>
               <button className="hero-button action-receive" onClick={() => go('receive')}>{t('Принять', 'Receive')}<ArrowDownToLine size={17} aria-hidden="true"/></button>

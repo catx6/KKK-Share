@@ -46,6 +46,9 @@ var defaultApprovalSchema string
 //go:embed migrations/005.sql
 var accountSchema string
 
+//go:embed migrations/006.sql
+var promotionSchema string
+
 const maxText = 64 << 10
 
 var (
@@ -123,7 +126,7 @@ func run() error {
 			return err
 		}
 		defer tx.Rollback(startup)
-		if _, err := tx.Exec(startup, schema+recipientSchema+approvalSchema+defaultApprovalSchema+accountSchema); err != nil {
+		if _, err := tx.Exec(startup, schema+recipientSchema+approvalSchema+defaultApprovalSchema+accountSchema+promotionSchema); err != nil {
 			return err
 		}
 		return tx.Commit(startup)
@@ -268,8 +271,14 @@ func (app *application) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", app.health)
 	mux.HandleFunc("GET /metrics", app.metrics)
-	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, _ *http.Request) {
-		send(w, 200, map[string]int64{"maxFile": app.maxFile, "maxText": maxText})
+	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
+		config := map[string]any{"maxFile": app.maxFile, "maxText": maxText}
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if on, link, err := app.promotion(ctx); err == nil && on && link != "" {
+			config["vpnUrl"] = link
+		}
+		send(w, 200, config)
 	})
 	mux.HandleFunc("GET /api/account", app.account)
 	mux.HandleFunc("DELETE /api/account/session", app.accountLogout)

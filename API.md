@@ -5,7 +5,7 @@
 | Метод и путь | Назначение |
 | --- | --- |
 | `GET /healthz` | Готовность PostgreSQL, Redis и ClamAV |
-| `GET /api/config` | Лимиты файла и текста в байтах |
+| `GET /api/config` | Лимиты файла и текста в байтах и поле `vpnUrl` только при включённой рекламе |
 | `POST /api/transfers` | Резервация, ответ `{id, owner}` |
 | `PUT /api/transfers/{id}/content` | Бинарный поток, ответ `{transfer, code, link}` |
 | `GET /api/transfers/{id}/events` | Поток SSE авторизованного владельца с актуальными данными и историей |

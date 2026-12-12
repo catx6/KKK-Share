@@ -33,7 +33,7 @@ docker compose up --wait --build
 docker compose -f compose.yaml -f compose.telegram.yaml up -d app
 ```
 
-Команда `/admin` работает в личном чате настроенного администратора. Бот работает в режиме просмотра. [Telegram Bot API](https://core.telegram.org/bots/api)
+Команда `/admin` работает в личном чате настроенного администратора. В разделе «📢 Реклама» можно выключить или включить предложение VPN на главной. Команда `/vpn https://t.me/VirtualKKK_Bot` меняет ссылку независимо от показа. Поддерживается параметр `?start=код`. Настройки сохраняются в PostgreSQL. [Telegram Bot API](https://core.telegram.org/bots/api)
 
 ## Аккаунты через Telegram
 
@@ -41,7 +41,7 @@ docker compose -f compose.yaml -f compose.telegram.yaml up -d app
 
 Для запуска проверочного бота в серверном окружении задайте `TELEGRAM_VERIFY_ENABLED=1`, `TELEGRAM_VERIFY_TOKEN` и `TELEGRAM_VERIFY_USERNAME`. Используйте отдельного бота. Для контейнеров подключите `compose.telegram.yaml`.
 
-В админке v1.1.0 раздел «Аналитика» показывает число уникальных IP за сегодня, 7, 30 и 365 дней. Раздел «Передачи» показывает готовые передачи за сегодня и действующие сессии с маскированным IP. В «Регистрациях» доступны имена Telegram и даты создания аккаунтов. Отсчёт аналитики и счётчика передач начинается с выкладки этой версии. Периоды считаются по Москве. [Telegram Deep Linking](https://core.telegram.org/bots/features#deep-linking)
+В админке v1.2.0 раздел «Аналитика» показывает число уникальных IP за сегодня, 7, 30 и 365 дней. Раздел «Передачи» показывает готовые передачи за сегодня и действующие сессии с маскированным IP. В «Регистрациях» доступны имена Telegram и даты создания аккаунтов. Отсчёт аналитики и счётчика передач начинается с выкладки этой версии. Периоды считаются по Москве. [Telegram Deep Linking](https://core.telegram.org/bots/features#deep-linking)
 
 ## Проверки
 

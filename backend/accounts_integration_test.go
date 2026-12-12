@@ -29,7 +29,7 @@ func TestTelegramRegistrationIntegration(t *testing.T) {
 		t.Fatal("test PostgreSQL is unavailable")
 	}
 	defer db.Close()
-	if _, err := db.Exec(ctx, schema+recipientSchema+approvalSchema+defaultApprovalSchema+accountSchema); err != nil {
+	if _, err := db.Exec(ctx, schema+recipientSchema+approvalSchema+defaultApprovalSchema+accountSchema+promotionSchema); err != nil {
 		t.Fatal(err)
 	}
 	opt, err := redis.ParseURL(redisURL)
@@ -76,6 +76,32 @@ func TestTelegramRegistrationIntegration(t *testing.T) {
 		}
 		return payload
 	}
+	t.Run("promotion", func(t *testing.T) {
+		bot := telegramBot{app: app, adminID: 42, client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true,"result":true}`))}, nil
+		})}}
+		msg := telegramMessage{ID: 1, Chat: telegramChat{ID: 42, Type: "private"}, From: telegramUser{ID: 42}}
+		set := func(id int64, action string) {
+			bot.handle(ctx, telegramUpdate{Callback: &telegramCallback{From: telegramUser{ID: id}, Message: &msg, Data: action}})
+		}
+		check := func(want any) {
+			if exchange(a, "GET", "/api/config", "", 200)["vpnUrl"] != want {
+				t.Fatal("unexpected promotion state")
+			}
+		}
+		set(42, "promo:off")
+		msg.Text = "/vpn t.me/Example_bot?start=demo"
+		bot.handle(ctx, telegramUpdate{Message: &msg})
+		if _, err := db.Exec(ctx, promotionSchema); err != nil {
+			t.Fatal(err)
+		}
+		set(77, "promo:on")
+		check(nil)
+		set(42, "promo:on")
+		msg.Text = "/vpn https://t.me.example.org/Example_bot"
+		bot.handle(ctx, telegramUpdate{Message: &msg})
+		check("https://t.me/Example_bot?start=demo")
+	})
 	challenge := func() string {
 		t.Helper()
 		data := exchange(a, "POST", "/api/account/challenge", `{"username":"@sample_owner"}`, 201)

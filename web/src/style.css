@@ -96,6 +96,15 @@ h1:focus, h2:focus { outline: none; }
 }
 :root[data-theme='light'] .ribbon { filter: invert(1) hue-rotate(160deg) saturate(.62); mix-blend-mode: multiply; }
 .actions { display: flex; justify-content: center; gap: 10px; margin: 25px auto 0; }
+.vpn-offer {
+  display: flex; width: fit-content; align-items: center; gap: 8px; margin: 20px auto 0;
+  padding: 8px 13px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  background: color-mix(in srgb, var(--surface) 88%, var(--accent-soft)); color: var(--accent);
+  font-size: 14px; font-weight: 580; letter-spacing: -.02em; text-decoration: none;
+  transition: background .2s, border-color .2s;
+}
+.vpn-offer:hover { background: var(--accent-soft); border-color: var(--accent); }
+.vpn-offer + .actions { margin-top: 16px; }
 .hero-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 15px;
   min-height: 48px; padding: 0 24px; border: 1px solid var(--line); border-radius: 100px;

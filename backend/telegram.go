@@ -191,6 +191,10 @@ func (bot *telegramBot) handle(ctx context.Context, update telegramUpdate) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		bot.call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": query.ID}, nil)
+		if query.Data == "promo:on" || query.Data == "promo:off" {
+			bot.changePromotion(ctx, query.Data, "", query.Message.ID)
+			return
+		}
 		section, page, ok := adminSection(query.Data)
 		if ok {
 			bot.show(ctx, section, page, query.Message.ID)
@@ -201,6 +205,10 @@ func (bot *telegramBot) handle(ctx context.Context, update telegramUpdate) {
 	if message == nil || !bot.authorized(message.From, message.Chat) {
 		return
 	}
+	if command, input, _ := strings.Cut(strings.TrimSpace(message.Text), " "); command == "/vpn" {
+		bot.changePromotion(ctx, command, input, 0)
+		return
+	}
 	if message.Text == "/start" || message.Text == "/admin" {
 		bot.show(ctx, "home", 0, 0)
 	}
@@ -208,7 +216,7 @@ func (bot *telegramBot) handle(ctx context.Context, update telegramUpdate) {
 
 func adminSection(value string) (string, int, bool) {
 	switch value {
-	case "home", "analytics", "overview":
+	case "home", "promo", "analytics", "overview":
 		return value, 0, true
 	}
 	if section, index, found := strings.Cut(value, ":"); found && (section == "transfers" || section == "accounts") {
@@ -222,7 +230,7 @@ func adminSection(value string) (string, int, bool) {
 
 func (bot *telegramBot) show(ctx context.Context, section string, page int, messageID int64) {
 	text, keys := bot.page(ctx, section, page)
-	params := map[string]any{"chat_id": bot.adminID, "text": text, "parse_mode": "HTML", "reply_markup": telegramKeyboard{keys}}
+	params := map[string]any{"chat_id": bot.adminID, "text": text, "parse_mode": "HTML", "link_preview_options": map[string]bool{"is_disabled": true}, "reply_markup": telegramKeyboard{keys}}
 	if messageID > 0 {
 		params["message_id"] = messageID
 		bot.call(ctx, "editMessageText", params, nil)

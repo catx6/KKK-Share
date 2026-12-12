@@ -9,13 +9,13 @@ import (
 )
 
 const adminPageSize = 8
-const adminPanelVersion = "1.1.0"
+const adminPanelVersion = "1.2.0"
 
 func (bot *telegramBot) page(ctx context.Context, section string, page int) (string, [][]telegramButton) {
 	if section == "home" {
 		return "⚡ <b>KKK Share</b>\nПанель администратора · <code>v" + adminPanelVersion + "</code>\n\nВыберите раздел", [][]telegramButton{
 			{{"📊 Аналитика", "analytics", "primary"}, {"📦 Передачи", "transfers:0", "success"}},
-			{{"👤 Регистрации", "accounts:0", "primary"}},
+			{{"👤 Регистрации", "accounts:0", "primary"}, {"📢 Реклама", "promo", "success"}},
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -25,6 +25,8 @@ func (bot *telegramBot) page(ctx context.Context, section string, page int) (str
 	var nav []telegramButton
 	var err error
 	switch section {
+	case "promo", "promo:invalid", "promo:error":
+		return bot.app.promotionPage(ctx, section)
 	case "analytics", "overview": // Keep callbacks issued by the previous menu usable.
 		refresh = "analytics"
 		text, err = bot.app.adminAnalytics(ctx)
